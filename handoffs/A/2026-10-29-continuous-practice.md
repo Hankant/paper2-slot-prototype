@@ -1,0 +1,1 @@
+2026-10-29 VERIFIED_PREVIEW：连续试玩独立入口 ?practice=continuous 已完成。固定三机、点击/拖动、逐机与全局历史、sessionStorage恢复、移动布局；未改正式测量/采集。演示中奖比例非正式条件。build/typecheck、ESLint、Edge点击/拖动防重复/键盘/刷新/390px检查通过。见 docs/CONTINUOUS_PRACTICE_PREVIEW.md。未提交推送。

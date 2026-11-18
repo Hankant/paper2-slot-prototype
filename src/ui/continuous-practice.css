@@ -1,0 +1,423 @@
+@import url('./preview-immersive.css');
+body {
+  margin: 0;
+  background: #f4f1e8;
+  color: #233e37;
+}
+.practice-room {
+  /* Shared cabinet palette: change here to recolor all three machines.
+     Machine identity must not introduce its own color overrides. */
+  --machine-body-light: #354b3f;
+  --machine-body-dark: #1c3029;
+  --machine-body-edge: #354737;
+  --machine-trim: #b5a272;
+  --machine-title: #ebd59e;
+  --machine-label: #cdbb85;
+  --machine-lamp: #baa675;
+  max-width: 1280px;
+  margin: auto;
+  padding: 24px 44px 32px;
+  font-family: Arial, 'Microsoft YaHei', sans-serif;
+}
+.room-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #c9cebe;
+  padding: 0 0 22px;
+  gap: 16px;
+}
+.room-header a {
+  color: #214d40;
+  text-decoration: none;
+  font:
+    bold italic 38px Georgia,
+    serif;
+}
+.room-header a span {
+  font:
+    600 11px Arial,
+    sans-serif;
+  letter-spacing: 2px;
+  margin-left: 12px;
+}
+.room-badge {
+  padding: 8px 13px;
+  border: 1px solid #c4ac76;
+  border-radius: 30px;
+  font-size: 12px;
+  color: #715e32;
+}
+.room-intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 30px 0 18px;
+  gap: 24px;
+}
+.room-kicker {
+  font-size: 11px;
+  letter-spacing: 3px;
+  color: #6d806b;
+}
+.room-intro h1 {
+  margin: 10px 0 14px;
+  font-size: 42px;
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+.room-intro p:not(.room-kicker) {
+  font-size: 14px;
+  line-height: 1.9;
+  color: #65776b;
+}
+.session-count {
+  display: grid;
+  text-align: right;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.session-count strong {
+  font:
+    50px Georgia,
+    serif;
+}
+.session-count span {
+  font-size: 12px;
+  color: #748171;
+}
+.room-status {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 12px 18px;
+  background: #e5ebdf;
+  border-left: 3px solid #657e54;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+.room-machines {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 42px;
+  padding: 32px 28px 20px 0;
+}
+.cabinet {
+  position: relative;
+  border: 5px double var(--machine-trim);
+  border-radius: 60px 60px 14px 14px;
+  background: linear-gradient(
+    120deg,
+    var(--machine-body-light),
+    var(--machine-body-dark) 65%,
+    var(--machine-body-edge)
+  );
+  box-shadow:
+    0 12px 14px -10px #182f2b99,
+    inset 0 0 0 5px #ffffff09;
+  padding: 20px 18px 0;
+  transition: box-shadow 0.3s;
+}
+
+.cabinet-top {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: var(--machine-label);
+}
+.cabinet-light {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--machine-lamp);
+  box-shadow: 0 0 10px var(--machine-lamp);
+}
+.cabinet h2 {
+  text-align: center;
+  color: var(--machine-title);
+  font:
+    30px Georgia,
+    'SimSun',
+    serif;
+  letter-spacing: 5px;
+  margin: 22px 0;
+}
+.cabinet-reels {
+  display: flex;
+  height: 128px;
+  overflow: hidden;
+  padding: 7px;
+  background: linear-gradient(130deg, #baa570, #f5e5ab, #947b4c);
+  border-radius: 9px;
+  box-shadow: 0 5px 0 #0e1c17;
+}
+.reel {
+  width: 33.333%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#b7b197, #fbf7dc 30%, #fbf7dc 70%, #b7b197);
+  border-right: 2px solid #a79f80;
+}
+.reel:last-child {
+  border: 0;
+}
+.reel svg {
+  width: 90%;
+  max-height: 92px;
+}
+.cabinet-result {
+  color: #e4d5a8;
+  text-align: center;
+  padding: 24px 0 18px;
+  font-size: 15px;
+  min-height: 20px;
+}
+.cabinet-grille {
+  width: 70%;
+  height: 16px;
+  margin: auto;
+  background: repeating-linear-gradient(#101d17 0 2px, #3b4c3c 2px 4px);
+  border-radius: 3px;
+}
+.cabinet-foot {
+  text-align: center;
+  font-size: 8px;
+  letter-spacing: 3px;
+  padding: 20px 0;
+  color: #b9a77a;
+}
+.machine-lever {
+  position: absolute;
+  right: -31px;
+  top: 110px;
+  width: 48px;
+  height: 185px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: grab;
+  touch-action: none;
+  color: #344c40;
+}
+.machine-lever:active {
+  cursor: grabbing;
+}
+.machine-lever:focus-visible {
+  outline: 3px solid #287265;
+  outline-offset: 5px;
+  border-radius: 20px;
+}
+.lever-track {
+  position: absolute;
+  width: 12px;
+  height: 100px;
+  top: 25px;
+  left: 19px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #807251, #e2d7b9, #a99a71);
+  box-shadow: 3px 2px 3px #0003;
+}
+.lever-handle {
+  position: absolute;
+  top: 8px;
+  left: 6px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 25%, #f2947d, #b54232 45%, #682b25);
+  box-shadow: 0 3px 4px #0005;
+  transform: translateY(var(--pull, 0px));
+  transition: transform 0.08s;
+}
+.lever-caption {
+  position: absolute;
+  bottom: 12px;
+  left: 1px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.machine-lever:disabled {
+  cursor: wait;
+}
+.machine-memory {
+  border-top: 1px solid #ffffff25;
+  padding: 15px 0;
+  color: #d3d6c1;
+  min-height: 70px;
+}
+.machine-memory > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 11px;
+}
+.machine-memory b {
+  font-weight: normal;
+}
+.memory-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 18px;
+  margin-top: 12px;
+}
+.memory-dot {
+  color: #98a391;
+  font-size: 13px;
+}
+.memory-dot.hit {
+  color: #f2d484;
+}
+.last-play {
+  box-shadow:
+    0 12px 14px -10px #182f2b99,
+    0 0 0 3px #668a7266;
+}
+.last-win {
+  box-shadow:
+    0 12px 14px -10px #182f2b99,
+    0 0 0 3px #c7a258,
+    0 0 24px #eacb7366;
+}
+.cabinet-reels .reel {
+  position: relative;
+  overflow: hidden;
+}
+.practice-reel-belt {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.practice-reel-cell {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.spinning .lever-handle {
+  transform: translateY(60px);
+}
+.room-record {
+  padding: 20px 0;
+  border-top: 1px solid #c9cebe;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.room-record h2 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.room-record p {
+  font-size: 11px;
+  color: #748171;
+  margin: 0;
+}
+.winner-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+.winner-chip {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  background: #e4e7dc;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  font:
+    14px Georgia,
+    serif;
+}
+.winner-chip.hit {
+  border-color: #50755e;
+}
+.empty-record {
+  font-size: 12px;
+  color: #7c8978;
+}
+.room-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 18px 0;
+  font-size: 12px;
+  color: #75826f;
+}
+.room-footer a {
+  color: #2d5f49;
+}
+.prototype-note {
+  font-size: 11px;
+  color: #75826f;
+  line-height: 1.8;
+}
+.prototype-note summary {
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  .practice-room {
+    padding: 18px 22px;
+  }
+  .room-intro h1 {
+    font-size: 30px;
+  }
+  .room-intro {
+    align-items: flex-start;
+  }
+  .session-count strong {
+    font-size: 32px;
+  }
+  .session-count span {
+    max-width: 82px;
+    line-height: 1.6;
+  }
+  .room-header a span {
+    display: none;
+  }
+  .room-machines {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    max-width: 360px;
+    margin: auto;
+    padding-right: 24px;
+  }
+  .cabinet-reels {
+    height: 120px;
+  }
+  .room-record {
+    display: block;
+  }
+  .winner-history {
+    margin-top: 14px;
+  }
+  .room-footer {
+    line-height: 1.7;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.personal-result {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #e5e7df;
+  color: #526154;
+  font-size: 12px;
+}
+.personal-result.hit {
+  background: #f0dfaf;
+  color: #59451e;
+  border: 1px solid #bea366;
+  font-weight: 600;
+}
