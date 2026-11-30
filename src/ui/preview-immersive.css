@@ -2107,23 +2107,46 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   background: transparent;
   box-shadow: none;
 }
+.formal-lever[data-pull-ready] .lever-mechanism b::before,
 .formal-lever[data-pull-ready] .lever-mechanism b::after {
   position: absolute;
-  inset: -4px;
-  border: 2px solid #f5d27e;
-  border-radius: 50%;
-  box-shadow: 0 0 10px #ffce739c;
+  border-radius: inherit;
   content: '';
   pointer-events: none;
 }
+.formal-lever[data-pull-ready] .lever-mechanism b::before {
+  z-index: -1;
+  inset: -19px;
+  background: radial-gradient(circle, #fff1c3 13%, #ffb34a9c 40%, #ff9b3038 57%, transparent 72%);
+  filter: blur(3px);
+  opacity: 0.8;
+}
+.formal-lever[data-pull-ready] .lever-mechanism b::after {
+  inset: 0;
+  background: radial-gradient(circle at 38% 28%, #fff5cbac, #ffc26850 42%, transparent 74%);
+  opacity: 0.72;
+}
 @media (prefers-reduced-motion: no-preference) {
+  .formal-lever[data-pull-ready] .lever-mechanism b::before {
+    animation: lever-aura 2.3s ease-in-out infinite alternate;
+  }
   .formal-lever[data-pull-ready] .lever-mechanism b::after {
-    animation: lever-breathe 2s ease-in-out infinite alternate;
+    animation: lever-sheen 2.3s ease-in-out infinite alternate;
   }
 }
-@keyframes lever-breathe {
+@keyframes lever-aura {
   from {
-    opacity: 0.45;
+    opacity: 0.5;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.25);
+  }
+}
+@keyframes lever-sheen {
+  from {
+    opacity: 0.38;
   }
   to {
     opacity: 1;
