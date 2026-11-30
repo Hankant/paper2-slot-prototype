@@ -2127,28 +2127,20 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   opacity: 0.72;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .formal-lever[data-pull-ready] .lever-mechanism b::before {
-    animation: lever-aura 2.3s ease-in-out infinite alternate;
-  }
+  .formal-lever[data-pull-ready] .lever-mechanism b::before,
   .formal-lever[data-pull-ready] .lever-mechanism b::after {
-    animation: lever-sheen 2.3s ease-in-out infinite alternate;
+    animation: lever-breathe 3.8s ease-in-out infinite;
   }
 }
-@keyframes lever-aura {
-  from {
-    opacity: 0.5;
-    transform: scale(0.8);
+@keyframes lever-breathe {
+  0%,
+  12%,
+  84%,
+  100% {
+    opacity: 0.015;
   }
-  to {
-    opacity: 1;
-    transform: scale(1.25);
-  }
-}
-@keyframes lever-sheen {
-  from {
-    opacity: 0.38;
-  }
-  to {
+  42%,
+  56% {
     opacity: 1;
   }
 }
