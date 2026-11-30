@@ -10,6 +10,7 @@ Object.assign(process.env, {
   PORT: '5218',
   DATA_PATH: path.join(folder, 'test.sqlite'),
   ENTRY_CODE: 'PAPER2-TEST',
+  TEST_ENTRY_CODE: 'test',
   ADMIN_TOKEN: 'synthetic-test-admin-only',
   SECURE_COOKIES: 'false',
   NODE_ENV: 'test',

@@ -15,6 +15,7 @@ type Catalog = {
 type ConfigResponse = { revision: number; config: AdminConfig; questionnaire_blocks: Catalog[] };
 type Summary = {
   session_id: string;
+  sample_type?: 'formal' | 'test' | 'unmarked';
   condition_id: string;
   configuration_revision: number;
   completed: boolean;
@@ -104,6 +105,11 @@ type OverviewResponse = {
 };
 
 const AUTO_REFRESH_MS = 5_000;
+const sampleTypeLabels = {
+  formal: '正式',
+  test: '测试',
+  unmarked: '未标记',
+};
 const root = requireElement<HTMLDivElement>(document, '#admin');
 let token = '';
 let current: ConfigResponse;
@@ -346,6 +352,12 @@ function render() {
           <option value="closed">已关闭</option>
           <option value="issues">待核查</option>
         </select></label>
+        <label>样本类型<select id="sample-type">
+          <option value="all">全部样本</option>
+          <option value="formal">正式</option>
+          <option value="test">测试</option>
+          <option value="unmarked">未标记</option>
+        </select></label>
         <button id="refresh">刷新进度</button>
         <button id="json">导出筛选 JSON</button>
         <button id="csv">导出筛选 CSV</button>
@@ -514,7 +526,7 @@ function render() {
     }
   });
   requireElement(root, '#refresh').addEventListener('click', () => void refresh(false));
-  for (const id of ['search', 'status'])
+  for (const id of ['search', 'status', 'sample-type'])
     requireElement(root, `#${id}`).addEventListener('input', renderSessions);
   for (const format of ['json', 'csv'])
     requireElement(root, `#${format}`).addEventListener('click', () => void download(format));
@@ -775,9 +787,11 @@ function renderConditions() {
 function filtered() {
   const search = requireElement<HTMLInputElement>(root, '#search').value.trim().toLowerCase(),
     status = requireElement<HTMLSelectElement>(root, '#status').value;
+  const sampleType = requireElement<HTMLSelectElement>(root, '#sample-type').value;
   return sessions.filter(
     (s) =>
       `${s.session_id} ${s.condition_id} ${s.ip ?? ''}`.toLowerCase().includes(search) &&
+      (sampleType === 'all' || (s.sample_type ?? 'unmarked') === sampleType) &&
       (status === 'all' ||
         (status === 'done' && s.completed) ||
         (status === 'online-active' && !s.completed && s.online === true) ||
@@ -791,10 +805,12 @@ function renderSessions() {
   const shown = filtered();
   const completedCount = sessions.filter((s) => s.completed).length;
   const onlineActiveCount = sessions.filter((s) => !s.completed && s.online === true).length;
+  const testCount = sessions.filter((s) => s.sample_type === 'test').length;
   requireElement(root, '#metrics').innerHTML = `
     <span><b>${sessions.length}</b>全部会话</span>
     <span><b>${completedCount}</b>已完成数据</span>
     <span><b>${onlineActiveCount}</b>在线进行中</span>
+    <span><b>${testCount}</b>测试会话</span>
     <span><b>${shown.length}</b>当前筛选</span>
   `;
   requireElement(root, '#sessions').innerHTML =
@@ -805,11 +821,12 @@ function renderSessions() {
             ? Math.min(100, Math.round((s.completed_trials / s.total_trials) * 100))
             : 0;
         const stageText = s.current_stage ?? (s.completed ? '已完成' : '进行中');
+        const sampleType = s.sample_type ?? 'unmarked';
         return `<tr>
           <td class="session-id">
             ${s.online ? '<span class="dot pulse" title="设备当前在线"></span> ' : ''}
             ${esc(s.session_id)}
-            <span class="cell-sub">配置 v${s.configuration_revision}</span>
+            <span class="cell-sub">配置 v${s.configuration_revision} · <span class="badge${sampleType === 'test' ? ' practice' : ''}">${sampleTypeLabels[sampleType]}</span></span>
           </td>
           <td>
             <span class="badge device-tag">${esc(deviceClassLabel(s.device_class))}</span>

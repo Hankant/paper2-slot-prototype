@@ -5,7 +5,13 @@ import {
 } from '../src/domain/experiment-plan.js';
 import { QUESTIONNAIRE_INSTRUMENTS } from '../src/domain/questionnaire-instrument-demo.js';
 import { rewardCode } from '../src/domain/reward-code.js';
-import { AI_VERSION_ORDER_COUNT, AI_VERSION_ROUNDS, aiVersionPair, aiVersionSchedule } from '../src/domain/ai-versions.js';
+import {
+  AI_VERSION_ORDER_COUNT,
+  AI_VERSION_ROUNDS,
+  AI_VERSION_SCRIPT_PERIOD,
+  aiVersionPair,
+  aiVersionSchedule,
+} from '../src/domain/ai-versions.js';
 import {
   experimentPlanSchema,
   hasScheduledAiVersions,
@@ -60,6 +66,7 @@ import {
 export interface CollectionServerOptions {
   databasePath: string;
   entryCode: string;
+  testEntryCode?: string;
   adminToken: string;
   staticDir?: string;
   secureCookies?: boolean;
@@ -263,6 +270,18 @@ function statusForCode(code: string): number {
 export function createCollectionServer(options: CollectionServerOptions): CollectionServer {
   if (!options.entryCode || options.entryCode.length < 4) {
     throw new Error('entryCode is required (no baked-in default credentials)');
+  }
+  if (
+    options.testEntryCode !== undefined &&
+    (options.testEntryCode.length < 4 || options.testEntryCode === options.entryCode)
+  ) {
+    throw new Error('testEntryCode must be at least four characters and differ from entryCode');
+  }
+  function sampleTypeForCode(code: unknown): Session['sample_type'] {
+    if (typeof code !== 'string') return undefined;
+    if (code === options.entryCode) return 'formal';
+    if (code === options.testEntryCode) return 'test';
+    return undefined;
   }
   if (!options.adminToken || options.adminToken.length < 8) {
     throw new Error('adminToken is required (no baked-in default credentials)');
@@ -497,6 +516,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     `INSERT INTO sessions (session_id, session_json, entry_json, consent_version, token_hash, created_at, private_seed)
      VALUES (?, ?, ?, ?, ?, ?, ? || CASE WHEN ? = 1 THEN ':' || (
        SELECT COUNT(*) FROM sessions WHERE json_extract(session_json, '$.configuration_revision') = ?
+         AND COALESCE(json_extract(session_json, '$.sample_type'), 'formal') <> 'test'
      ) ELSE '' END)`,
   );
   const stmtListSessions = db.prepare('SELECT * FROM sessions ORDER BY created_at ASC');
@@ -683,6 +703,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
                 : '刚进入实验';
       return {
         session_id: session.session_id,
+        sample_type: session.sample_type ?? 'unmarked',
         reward_code: row.completed ? rewardCode(session.session_id) : null,
         condition_id: session.group_assignment,
         configuration_revision: session.configuration_revision ?? 0,
@@ -1325,7 +1346,13 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       session,
       events,
       entry: JSON.parse(row.entry_json) as EntryAck,
-      ...(adminExport ? { assigned_ai_versions: aiSchedule?.map(({ version }) => version.label) ?? null, closed_at: row.closed_at } : {}),
+      ...(adminExport
+        ? {
+            assigned_ai_versions: aiSchedule?.map(({ version }) => version.label) ?? null,
+            closed_at: row.closed_at,
+            sample_type: session.sample_type ?? 'unmarked',
+          }
+        : {}),
       completed: row.completed === 1,
       presentation_audit: auditRows.map((record) => JSON.parse(record.body) as AuditRecordInput),
       feedback,
@@ -1439,7 +1466,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         return;
       }
       const body = (await readJson(req)) as { entry_code?: unknown } | null;
-      if (typeof body?.entry_code !== 'string' || body.entry_code !== options.entryCode) {
+      if (!sampleTypeForCode(body?.entry_code)) {
         sendError(res, 403, 'INVALID_ENTRY_CODE', '参与码无效，请检查后重新输入。');
         return;
       }
@@ -1463,7 +1490,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       const body = (await readJson(req)) as { credential?: unknown; entry?: unknown };
       const credential = validateCredential(body?.credential);
       const entry = validateEntryAck(body?.entry);
-      if (credential.entry_code !== options.entryCode) {
+      const sampleType = sampleTypeForCode(credential.entry_code);
+      if (!sampleType) {
         throw new ContractError({
           code: 'INVALID_ENTRY_CODE',
           message: '入场码无效',
@@ -1492,6 +1520,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         plan: assignedPlan ? randomizeMechanismOrder(assignedPlan, () => randomInt(2)) : undefined,
         privateSeed,
         seedSession: {
+          sample_type: sampleType,
           configuration_revision: configurationRevision,
           assignment_method: choices.length > 1 ? 'equal_random' : 'single',
           questionnaire_validation_version: '1.0.0',
@@ -1515,16 +1544,26 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       });
       const token = randomBytes(32).toString('base64url');
       const createdAt = new Date().toISOString();
-      const saveSession = (seed: string) => stmtInsertSession.run(
-        session.session_id, JSON.stringify(session), JSON.stringify(entry), entry.consent_version,
-        sha256(token).toString('hex'), createdAt, seed, Number(usesThreeVersions), configurationRevision,
-      );
+      const saveSession = (seed: string) =>
+        stmtInsertSession.run(
+          session.session_id,
+          JSON.stringify(session),
+          JSON.stringify(entry),
+          entry.consent_version,
+          sha256(token).toString('hex'),
+          createdAt,
+          seed,
+          Number(usesThreeVersions && sampleType === 'formal'),
+          configurationRevision,
+        );
       if (assignedPlan?.version === PAIRED_AI_VERSIONS_PLAN) {
         const pairSlot = randomInt(AI_VERSION_ORDER_COUNT);
         db.exec('BEGIN IMMEDIATE');
         try {
           const exposureSlots = aiVersionPair(pairSlot).map(({ id }) =>
-            (stmtNextAiExposure.get(configurationRevision, id) as { slot: number }).slot,
+            sampleType === 'test'
+              ? randomInt(AI_VERSION_SCRIPT_PERIOD)
+              : (stmtNextAiExposure.get(configurationRevision, id) as { slot: number }).slot,
           );
           saveSession(`${privateSeed}:${[pairSlot, ...exposureSlots].join(',')}`);
           db.exec('COMMIT');
@@ -1532,6 +1571,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
           db.exec('ROLLBACK');
           throw error;
         }
+      } else if (usesThreeVersions && sampleType === 'test') {
+        saveSession(`${privateSeed}:${randomInt(AI_VERSION_ORDER_COUNT * AI_VERSION_SCRIPT_PERIOD)}`);
       } else saveSession(privateSeed);
       const row = sessionRowFrom(stmtFindById.get(session.session_id));
       const liveSession = hasScheduledAiVersions(assignedPlan?.version)
@@ -1902,6 +1943,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         'ai_version_round',
         'assigned_ai_versions',
         'closed_at',
+        'sample_type',
       ];
       const lines = [header.join(',')];
       for (const bundle of shapes) {
@@ -2005,6 +2047,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
               csvCell(trial?.ai_version_round),
               csvCell(bundle.assigned_ai_versions?.join(' → ')),
               csvCell(bundle.closed_at),
+              csvCell(bundle.sample_type),
             ].join(','),
           );
         }

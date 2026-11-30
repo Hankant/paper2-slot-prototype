@@ -392,6 +392,7 @@ export const sessionSchema = z.object({
   session_id: z.string().min(1),
   participant_id: z.string().min(1),
   recruitment_batch: z.string().min(1),
+  sample_type: z.enum(['formal', 'test']).optional(),
   group_assignment: z.string().min(1),
   study_id: z.string().min(1),
   protocol_version: z.string().min(1),

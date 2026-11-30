@@ -1,4 +1,5 @@
 export const AI_VERSION_ROUNDS = 4;
+export const AI_VERSION_SCRIPT_PERIOD = 25;
 
 export const AI_VERSIONS = [
   { id: 'deepseek-v4-0', label: 'DeepSeek V4.0', percent: 39 },
@@ -38,7 +39,7 @@ export function aiVersionById(id: string): AiVersion | undefined {
 
 /** Each consecutive 25 assigned scripts sum to exactly the stated AI hit rate. */
 export function aiVersionHitCount(version: AiVersion, slot: number): number {
-  const offset = slot % 25;
+  const offset = slot % AI_VERSION_SCRIPT_PERIOD;
   const target = version.percent * AI_VERSION_ROUNDS;
   return Math.round(((offset + 1) * target) / 100) - Math.round((offset * target) / 100);
 }

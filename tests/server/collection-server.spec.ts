@@ -72,10 +72,11 @@ class Client {
 let baseUrl = '';
 let closeServer: () => Promise<void> = () => Promise.resolve();
 
-async function startServer(databasePath: string): Promise<void> {
+async function startServer(databasePath: string, testEntryCode?: string): Promise<void> {
   const { server, close } = createCollectionServer({
     databasePath,
     entryCode: ENTRY_CODE,
+    testEntryCode,
     adminToken: ADMIN_TOKEN,
     secureCookies: false,
   });
@@ -176,6 +177,39 @@ function errCode(response: ApiResponse): string {
 }
 
 describe('collection server', () => {
+  it('classifies sessions by their original entry code and retains the mark after restart', async () => {
+    const dbPath = path.join(tempDir, 'sample-types.sqlite');
+    await startServer(dbPath, 'test');
+    const testClient = new Client(() => baseUrl);
+    const formalClient = new Client(() => baseUrl);
+    expect(
+      (await testClient.request('POST', '/api/entry/validate', { entry_code: 'TEST' })).status,
+    ).toBe(403);
+    expect(
+      (await testClient.request('POST', '/api/entry/validate', { entry_code: 'test' })).status,
+    ).toBe(200);
+    expect((await testClient.request('GET', '/api/session')).status).toBe(401);
+    for (const [client, code, sampleType] of [
+      [testClient, 'test', 'test'],
+      [formalClient, ENTRY_CODE, 'formal'],
+    ] as const) {
+      const opened = await client.request('POST', '/api/session', {
+        credential: credential(code),
+        entry: entryAck(),
+      });
+      expect(opened.status).toBe(200);
+      expect(opened.json).toMatchObject({ session: { sample_type: sampleType } });
+    }
+
+    await closeServer();
+    await startServer(dbPath);
+    const resumed = await testClient.request('GET', '/api/session');
+    expect(resumed.json).toMatchObject({ session: { sample_type: 'test' } });
+    expect((await formalClient.request('GET', '/api/session')).json).toMatchObject({
+      session: { sample_type: 'formal' },
+    });
+  });
+
   it('rejects unknown consent, strips entry secrets and rejects conflicting audit batches', async () => {
     await startServer(path.join(tempDir, 'validation.sqlite'));
     const client = new Client(() => baseUrl);

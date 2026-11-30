@@ -4,6 +4,8 @@
 
 优先使用 [数据收集试点运行说明](docs/COLLECTION_PILOT.md)：`npm run build:all` 后运行 `npm run collect:local`，打开 http://127.0.0.1:5200/collect.html ，本机默认参与码 `PAPER2-LOCAL`。以下旧预览地址仍只保存页面内存。
 
+在私有运行环境设置 `TEST_ENTRY_CODE` 可启用测试入口。用该码新建的会话照常保存，后台可按「样本类型」筛选，JSON 和 CSV 导出包含 `sample_type`。已有会话显示为「未标记」。
+
 ## 直接体验
 
 在此目录运行：

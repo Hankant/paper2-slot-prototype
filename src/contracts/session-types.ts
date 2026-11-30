@@ -16,6 +16,7 @@ export interface Session {
   readonly session_id: string;
   readonly participant_id: string;
   readonly recruitment_batch: string;
+  readonly sample_type?: 'formal' | 'test';
   readonly group_assignment: string;
   readonly study_id: string;
   readonly protocol_version: string;

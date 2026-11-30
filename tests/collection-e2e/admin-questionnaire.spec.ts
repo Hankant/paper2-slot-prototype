@@ -2,16 +2,61 @@ import { test, expect, type Page } from '@playwright/test';
 import { enterBlock, rounds } from '../helpers/multi-round.js';
 import { completeQuestionnaireBlock } from '../helpers/questionnaire.js';
 
-async function entry(page: Page) {
+async function entry(page: Page, code = 'PAPER2-TEST') {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/collect.html');
-  await page.getByLabel('参与码', { exact: true }).fill('PAPER2-TEST');
+  await page.getByLabel('参与码', { exact: true }).fill(code);
   await page.locator('input[value="remote"]').check();
   await page.getByRole('button', { name: /继续阅读知情同意/ }).click();
   await page.getByRole('button', { name: '我已阅读并确定' }).click();
   await completeQuestionnaireBlock(page, 'pre-mps');
   await expect(page.locator('.practice-room')).toBeVisible();
 }
+
+test('test code saves answers with a separate sample type and admin export marker', async ({
+  page,
+  context,
+}) => {
+  await entry(page, 'test');
+  await page.reload();
+  const saved = await (await page.request.get('/api/export')).json();
+  expect(saved.session.sample_type).toBe('test');
+  expect(saved.entry).not.toHaveProperty('entry_code');
+  expect(saved.events).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        event_type: 'questionnaire_block_submitted',
+        payload: expect.objectContaining({ block_id: 'pre-mps' }),
+      }),
+    ]),
+  );
+
+  const admin = await context.newPage();
+  await admin.goto('/admin.html');
+  const token = 'synthetic-test-admin-only';
+  await admin.getByLabel('管理员密钥').fill(token);
+  await admin.getByRole('button', { name: '进入控制台' }).click();
+  const row = admin.locator('#sessions tr').filter({ hasText: saved.session.session_id });
+  await expect(row.getByText('测试', { exact: true })).toBeVisible();
+  await admin.getByLabel('样本类型').selectOption('formal');
+  await expect(row).toHaveCount(0);
+  await admin.getByLabel('样本类型').selectOption('test');
+  await expect(row).toBeVisible();
+  const headers = { Authorization: `Bearer ${token}` };
+  const selector = `session_ids=${saved.session.session_id}`;
+  const json = await (await admin.request.get(`/api/admin/export?${selector}`, { headers })).json();
+  expect(json.sessions).toHaveLength(1);
+  expect(json.sessions[0].sample_type).toBe('test');
+  const csv = await (
+    await admin.request.get(`/api/admin/export?format=csv&${selector}`, { headers })
+  ).text();
+  expect(
+    csv
+      .trim()
+      .split('\r\n')
+      .map((line) => line.split(',').at(-1)),
+  ).toEqual(['sample_type', 'test']);
+});
 
 test('practice hides rewards; questionnaire reload preserves order, answers and wrong attempts', async ({
   page,
@@ -114,9 +159,9 @@ test('admin authorization, publish, frozen existing session, filter and export',
     await admin.getByRole('button', { name: '载入随机两版本 8 轮流程' }).click();
     await expect(admin.locator('#ai-schedule-hint')).toContainText('DeepSeek V4.1 Flash 52%');
     await expect(admin.getByLabel('ai_hit_rate 1', { exact: true })).toBeDisabled();
-    expect((await (await admin.request.get('/api/admin/config', { headers })).json()).revision).toBe(
-      published.revision,
-    );
+    expect(
+      (await (await admin.request.get('/api/admin/config', { headers })).json()).revision,
+    ).toBe(published.revision);
     await admin.getByRole('button', { name: '发布配置（仅新会话）' }).click();
     await expect(admin.locator('#notice')).toContainText('已发布');
     const scheduled = await (await admin.request.get('/api/admin/config', { headers })).json();

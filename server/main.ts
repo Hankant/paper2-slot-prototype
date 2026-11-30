@@ -69,6 +69,7 @@ const CONDITION_ID =
 const { server, close } = createCollectionServer({
   databasePath,
   entryCode: ENTRY_CODE,
+  testEntryCode: process.env.TEST_ENTRY_CODE || undefined,
   adminToken: ADMIN_TOKEN,
   staticDir: path.resolve(STATIC_DIR),
   secureCookies: SECURE_COOKIES,

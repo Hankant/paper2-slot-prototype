@@ -3,6 +3,7 @@
 # Required environment variables (set in deploy/.env or your shell — NEVER commit):
 #   DOMAIN       e.g. collect.example.org (must already resolve to this host)
 #   ENTRY_CODE   participant entry code checked by the server
+#   TEST_ENTRY_CODE   optional separate code for marked test sessions
 #   ADMIN_TOKEN  admin bearer token for GET /api/admin/export
 #
 # Single replica only: the app keeps SQLite state on one volume and cannot be
@@ -28,6 +29,7 @@ services:
       SECURE_COOKIES: "true"
       # Fail fast if secrets are missing instead of starting with defaults.
       ENTRY_CODE: ${ENTRY_CODE:?set ENTRY_CODE in deploy/.env}
+      TEST_ENTRY_CODE: ${TEST_ENTRY_CODE:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in deploy/.env}
     volumes:
       # Explicit persistent volume for SQLite. Back this up per the runbook;
