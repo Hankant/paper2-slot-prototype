@@ -72,11 +72,14 @@ class Client {
 let baseUrl = '';
 let closeServer: () => Promise<void> = () => Promise.resolve();
 
-async function startServer(databasePath: string, testEntryCode?: string): Promise<void> {
+async function startServer(
+  databasePath: string,
+  options: { entryCode?: string; testEntryCode?: string; recruitmentBatch?: string } = {},
+): Promise<void> {
   const { server, close } = createCollectionServer({
     databasePath,
     entryCode: ENTRY_CODE,
-    testEntryCode,
+    ...options,
     adminToken: ADMIN_TOKEN,
     secureCookies: false,
   });
@@ -179,7 +182,7 @@ function errCode(response: ApiResponse): string {
 describe('collection server', () => {
   it('classifies sessions by their original entry code and retains the mark after restart', async () => {
     const dbPath = path.join(tempDir, 'sample-types.sqlite');
-    await startServer(dbPath, 'test');
+    await startServer(dbPath, { testEntryCode: 'test' });
     const testClient = new Client(() => baseUrl);
     const formalClient = new Client(() => baseUrl);
     expect(
@@ -202,11 +205,37 @@ describe('collection server', () => {
     }
 
     await closeServer();
-    await startServer(dbPath);
+    const newEntry = 'TEST-ENTRY-0002';
+    const newBatch = 'classroom-b';
+    await startServer(dbPath, {
+      entryCode: newEntry,
+      testEntryCode: 'test',
+      recruitmentBatch: newBatch,
+    });
     const resumed = await testClient.request('GET', '/api/session');
     expect(resumed.json).toMatchObject({ session: { sample_type: 'test' } });
     expect((await formalClient.request('GET', '/api/session')).json).toMatchObject({
-      session: { sample_type: 'formal' },
+      session: { sample_type: 'formal', recruitment_batch: 'collection-pilot' },
+    });
+    const nextClient = new Client(() => baseUrl);
+    expect(
+      (await nextClient.request('POST', '/api/entry/validate', { entry_code: ENTRY_CODE })).status,
+    ).toBe(403);
+    expect(
+      (await nextClient.request('POST', '/api/entry/validate', { entry_code: newEntry })).status,
+    ).toBe(200);
+    const newlyOpened = await nextClient.request('POST', '/api/session', {
+      credential: credential(newEntry),
+      entry: entryAck(),
+    });
+    expect(newlyOpened.json).toMatchObject({
+      session: { sample_type: 'formal', recruitment_batch: newBatch },
+    });
+    const overview = await nextClient.request('GET', '/api/admin/overview', undefined, {
+      Authorization: `Bearer ${ADMIN_TOKEN}`,
+    });
+    expect(overview.json).toMatchObject({
+      sessions: expect.arrayContaining([expect.objectContaining({ recruitment_batch: newBatch })]),
     });
   });
 

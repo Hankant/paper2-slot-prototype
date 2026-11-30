@@ -16,6 +16,7 @@ type ConfigResponse = { revision: number; config: AdminConfig; questionnaire_blo
 type Summary = {
   session_id: string;
   sample_type?: 'formal' | 'test' | 'unmarked';
+  recruitment_batch?: string;
   condition_id: string;
   configuration_revision: number;
   completed: boolean;
@@ -343,7 +344,7 @@ function render() {
       <h2>03 采集数据明细与导出</h2>
       <div id="metrics" class="metrics"></div>
       <div class="toolbar">
-        <label>搜索会话、条件或 IP<input id="search" placeholder="会话 ID / 条件 ID / IP"></label>
+        <label>搜索会话、条件、批次或 IP<input id="search" placeholder="会话 ID / 条件 ID / 批次 / IP"></label>
         <label>状态<select id="status">
           <option value="all">全部会话</option>
           <option value="done">已完成</option>
@@ -790,7 +791,9 @@ function filtered() {
   const sampleType = requireElement<HTMLSelectElement>(root, '#sample-type').value;
   return sessions.filter(
     (s) =>
-      `${s.session_id} ${s.condition_id} ${s.ip ?? ''}`.toLowerCase().includes(search) &&
+      `${s.session_id} ${s.condition_id} ${s.recruitment_batch ?? ''} ${s.ip ?? ''}`
+        .toLowerCase()
+        .includes(search) &&
       (sampleType === 'all' || (s.sample_type ?? 'unmarked') === sampleType) &&
       (status === 'all' ||
         (status === 'done' && s.completed) ||
@@ -827,6 +830,7 @@ function renderSessions() {
             ${s.online ? '<span class="dot pulse" title="设备当前在线"></span> ' : ''}
             ${esc(s.session_id)}
             <span class="cell-sub">配置 v${s.configuration_revision} · <span class="badge${sampleType === 'test' ? ' practice' : ''}">${sampleTypeLabels[sampleType]}</span></span>
+            ${s.recruitment_batch ? `<span class="cell-sub">批次 ${esc(s.recruitment_batch)}</span>` : ''}
           </td>
           <td>
             <span class="badge device-tag">${esc(deviceClassLabel(s.device_class))}</span>

@@ -67,6 +67,7 @@ export interface CollectionServerOptions {
   databasePath: string;
   entryCode: string;
   testEntryCode?: string;
+  recruitmentBatch?: string;
   adminToken: string;
   staticDir?: string;
   secureCookies?: boolean;
@@ -704,6 +705,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       return {
         session_id: session.session_id,
         sample_type: session.sample_type ?? 'unmarked',
+        recruitment_batch: session.recruitment_batch,
         reward_code: row.completed ? rewardCode(session.session_id) : null,
         condition_id: session.group_assignment,
         configuration_revision: session.configuration_revision ?? 0,
@@ -1512,6 +1514,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       const assignedPlan = assignedConfig?.config.plan ?? configuredPlan;
       const usesThreeVersions = assignedPlan?.version === THREE_AI_VERSIONS_PLAN;
       const configurationRevision = assignedConfig?.revision ?? 0;
+      const recruitmentBatch =
+        (sampleType === 'formal' && options.recruitmentBatch?.trim()) || 'collection-pilot';
       const adapter = createOneTrialPreview({
         adviceForSelf: false,
         requireConsentVersion: entry.consent_version,
@@ -1525,11 +1529,11 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
           assignment_method: choices.length > 1 ? 'equal_random' : 'single',
           questionnaire_validation_version: '1.0.0',
           participant_id: randomUUID(),
-          recruitment_batch: 'collection-pilot',
+          recruitment_batch: recruitmentBatch,
           metadata: {
             participation_mode: credential.observed_participation_mode,
             device_class: credential.observed_device_class,
-            recruitment_batch: 'collection-pilot',
+            recruitment_batch: recruitmentBatch,
             adapter_version: '0.3.0',
             provider: 'sqlite-collection',
           },

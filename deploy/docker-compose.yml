@@ -4,6 +4,7 @@
 #   DOMAIN       e.g. collect.example.org (must already resolve to this host)
 #   ENTRY_CODE   participant entry code checked by the server
 #   TEST_ENTRY_CODE   optional separate code for marked test sessions
+#   RECRUITMENT_BATCH   optional label for newly admitted formal sessions
 #   ADMIN_TOKEN  admin bearer token for GET /api/admin/export
 #
 # Single replica only: the app keeps SQLite state on one volume and cannot be
@@ -30,6 +31,7 @@ services:
       # Fail fast if secrets are missing instead of starting with defaults.
       ENTRY_CODE: ${ENTRY_CODE:?set ENTRY_CODE in deploy/.env}
       TEST_ENTRY_CODE: ${TEST_ENTRY_CODE:-}
+      RECRUITMENT_BATCH: ${RECRUITMENT_BATCH:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN in deploy/.env}
     volumes:
       # Explicit persistent volume for SQLite. Back this up per the runbook;
