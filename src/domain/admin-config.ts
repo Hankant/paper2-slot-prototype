@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { experimentPlanSchema } from '../contracts/experiment-plan.js';
-import { QUESTIONNAIRE_INSTRUMENT } from './questionnaire-instrument-demo.js';
+import { QUESTIONNAIRE_INSTRUMENTS } from './questionnaire-instrument-demo.js';
 
 export const conditionSchema = z
   .object({
@@ -24,16 +24,20 @@ export const adminConfigSchema = z
       ctx.addIssue({ code: 'custom', message: '条件 ID 必须唯一' });
     for (const m of config.plan.modules) {
       if (m.kind === 'trials') {
+        if (m.block.continuous_practice && m.block.block_kind !== 'test')
+          ctx.addIssue({ code: 'custom', message: '连续试玩只能用于试玩区块' });
         if (m.block.scores_excluded_from_formal !== (m.block.block_kind === 'test'))
           ctx.addIssue({
             code: 'custom',
             message: '试玩必须排除正式奖励；正式区块必须计入正式奖励',
           });
       } else if (
-        m.instrument_version !== QUESTIONNAIRE_INSTRUMENT.version ||
-        m.block_ids.some(
-          (id) =>
-            !QUESTIONNAIRE_INSTRUMENT.blocks.some((b) => b.id === id && b.position === m.position),
+        !QUESTIONNAIRE_INSTRUMENTS.some(
+          (instrument) =>
+            instrument.version === m.instrument_version &&
+            m.block_ids.every((id) =>
+              instrument.blocks.some((b) => b.id === id && b.position === m.position),
+            ),
         )
       )
         ctx.addIssue({ code: 'custom', message: '问卷区块或版本与已发布题库不一致' });

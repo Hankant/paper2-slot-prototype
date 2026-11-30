@@ -1,4 +1,10 @@
-import { trialIds, type ExperimentPlan, type FlowModule, type BlockSpec } from '@contracts';
+import {
+  isBettingPlan,
+  trialIds,
+  type ExperimentPlan,
+  type FlowModule,
+  type BlockSpec,
+} from '@contracts';
 import { ImmersiveRun } from './immersive-run.js';
 
 export interface BlockSummary {
@@ -71,12 +77,15 @@ export class RunOrchestrator {
         .some((e) => e.event_type === 'source_selected' && ids.includes(e.trial_id ?? '')),
     };
   }
-  async advance(block: BlockSpec): Promise<void> {
+  async advance(block: BlockSpec, leavePractice = false): Promise<void> {
     const events = this.run.savedEvents();
     const allDone = trialIds(block).every((id) =>
       events.some((e) => e.trial_id === id && e.event_type === 'feedback_presented'),
     );
-    if (allDone) {
+    if (
+      allDone ||
+      (leavePractice && block.continuous_practice && isBettingPlan(this.plan.version))
+    ) {
       await this.run.submitBlockEvent('block_completed', {
         block_id: block.block_id,
         block_kind: block.block_kind,

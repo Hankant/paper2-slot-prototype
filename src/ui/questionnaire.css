@@ -161,12 +161,26 @@
   font: inherit;
   resize: vertical;
 }
+.questionnaire-special-options {
+  margin-top: 16px;
+}
+.questionnaire-special-options label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+}
 .questionnaire-item-error,
 .questionnaire-form-error {
   min-height: 20px;
   margin-top: 8px;
   color: #a33c2f;
   font-size: 12px;
+}
+.questionnaire-review-guide {
+  margin: 0 0 16px;
 }
 .questionnaire-shell form > .primary {
   margin-top: 22px;

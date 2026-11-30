@@ -8,8 +8,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createCollectionServer, type CollectionServer } from '../../../server/app.js';
+import { COLLECTION_MATERIAL } from '../../../src/domain/collection-materials.js';
 import { setConfidence } from '../../helpers/multi-round.js';
 import {
+  completePersonality,
   completePostQuestionnaires,
   completePreQuestionnaires,
 } from '../../helpers/questionnaire.js';
@@ -98,17 +100,7 @@ async function enterAccess(page: Page, entryCode: string): Promise<void> {
 
 async function completeConsent(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: '预测任务参与知情同意书' })).toBeVisible();
-  const accept = page.getByRole('button', { name: /同意并查看操作说明/ });
-  await expect(accept).toBeDisabled();
-  const checks = page.locator('.consent-checks input[type="checkbox"]');
-  const count = await checks.count();
-  expect(count).toBeGreaterThan(0);
-  for (let i = 0; i < count; i += 1) {
-    await expect(checks.nth(i)).not.toBeChecked();
-    await checks.nth(i).check();
-  }
-  await accept.click();
-  await expect(page.getByRole('heading', { name: '一次预测，分三步完成。' })).toBeVisible();
+  await page.getByRole('button', { name: '我已阅读并确定' }).click();
 }
 
 async function completePractice(page: Page): Promise<void> {
@@ -124,8 +116,8 @@ async function completePractice(page: Page): Promise<void> {
 async function enter(page: Page): Promise<void> {
   await enterAccess(page, ENTRY_CODE);
   await completeConsent(page);
-  await page.getByRole('button', { name: /开始实验/ }).click();
   await completePractice(page);
+  await completePersonality(page);
   await completePreQuestionnaires(page);
   await expect(page.getByRole('button', { name: '选择机器 A', exact: true })).toBeVisible();
 }
@@ -177,7 +169,7 @@ function expectNoDuplicateEvents(events: ExportedEvent[]): void {
   expect(new Set(events.map((event) => event.sequence_no)).size).toBe(events.length);
 }
 
-test('correct entry code passes consent and instructions gating into the trial', async ({
+test('correct entry code and consent lead to the trial', async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -192,13 +184,13 @@ test('correct entry code passes consent and instructions gating into the trial',
   await page.locator('input[value="remote"]').check();
   await next.click();
 
-  // Consent: nothing pre-checked, accept disabled until every box is ticked.
+  // Confirm consent to enter the experiment.
   await completeConsent(page);
 
-  // Instructions: no trial UI before the explicit start.
+  // The formal trial controls appear after the practice and questionnaires.
   await expect(page.getByRole('button', { name: '选择机器 A' })).toHaveCount(0);
-  await page.getByRole('button', { name: /开始实验/ }).click();
   await completePractice(page);
+  await completePersonality(page);
   await completePreQuestionnaires(page);
   await expect(page.getByRole('button', { name: '选择机器 A', exact: true })).toBeVisible();
 
@@ -234,22 +226,18 @@ test('full AI-branch trial: advice, final answer, feedback and durable finish', 
   expect(data.events.map((event) => event.event_type)).toEqual([
     'consent_recorded',
     'practice_completed',
-    'questionnaire_block_submitted',
-    'questionnaire_block_submitted',
+    ...Array(3).fill('questionnaire_block_submitted'),
     'prediction_submitted',
     'confidence_submitted',
     'source_selected',
     'advice_revealed',
     'final_prediction_submitted',
     'feedback_presented',
-    'questionnaire_block_submitted',
-    'questionnaire_block_submitted',
-    'questionnaire_block_submitted',
-    'questionnaire_block_submitted',
+    ...Array(6).fill('questionnaire_block_submitted'),
     'session_completion_requested',
   ]);
   expectNoDuplicateEvents(data.events);
-  expect(data.entry.consent_version).toBe('collect-consent-2026-09-23-v3');
+  expect(data.entry.consent_version).toBe(COLLECTION_MATERIAL.consentVersion);
   expect(data.events[1]?.payload).toMatchObject({
     condition_id: 'e2e-human55-ai60',
     human_average_hit_rate: 0.55,
@@ -290,7 +278,7 @@ test('reload mid-trial restores server progress and never duplicates events', as
 
   const data = await exportOwn(page);
   expect(data.completed).toBe(true);
-  expect(data.events).toHaveLength(14);
+  expect(data.events).toHaveLength(17);
   expectNoDuplicateEvents(data.events);
   expect(data.events.filter((event) => event.event_type === 'prediction_submitted')).toHaveLength(
     1,
@@ -316,11 +304,8 @@ test('wrong entry code is rejected and creates no session', async ({ page }) => 
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await enterAccess(page, 'WRONG-CODE-9');
-  await completeConsent(page);
-  await page.getByRole('button', { name: /开始实验/ }).click();
-
-  await expect(page.getByRole('alert')).toContainText('入场码无效');
-  await expect(page.getByRole('button', { name: /重试进入实验/ })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('参与码无效');
+  await expect(page.locator('#consent-title')).toHaveCount(0);
   await expect(page.getByRole('button', { name: '选择机器 A' })).toHaveCount(0);
 
   // No cookie, no session, nothing persisted.

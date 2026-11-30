@@ -18,9 +18,9 @@ if (!existsSync(settingsFile)) {
         entryCode: 'PAPER2-LOCAL',
         adminToken: randomBytes(32).toString('hex'),
         port: 5200,
-        humanAverageHitRate: 0.55,
+        humanAverageHitRate: 0.46,
         aiHitRate: 0.6,
-        aiAccuracyTier: 'plus_5pp',
+        aiAccuracyTier: 'ai_60',
         pointsPerCorrect: 10,
         rewardPerPointCny: null,
       },
@@ -61,9 +61,10 @@ if (action === 'start') {
     STATIC_DIR: path.resolve('dist'),
     SECURE_COOKIES: 'false',
     NODE_ENV: 'development',
-    HUMAN_AVERAGE_HIT_RATE: String(settings.humanAverageHitRate ?? 0.55),
+    HUMAN_AVERAGE_HIT_RATE: String(settings.humanAverageHitRate ?? 0.46),
     AI_HIT_RATE: String(settings.aiHitRate ?? 0.6),
-    AI_ACCURACY_TIER: settings.aiAccuracyTier ?? 'plus_5pp',
+    AI_ACCURACY_TIER:
+      settings.aiAccuracyTier ?? `ai_${Math.round((settings.aiHitRate ?? 0.6) * 100)}`,
     POINTS_PER_CORRECT: String(settings.pointsPerCorrect ?? 10),
     REWARD_PER_POINT_CNY:
       settings.rewardPerPointCny === null || settings.rewardPerPointCny === undefined
@@ -71,7 +72,7 @@ if (action === 'start') {
         : String(settings.rewardPerPointCny),
   });
   process.stdout.write(
-    `本机采集试点：${baseUrl}/collect.html\n参与码保存在 private/collection/local-settings.json；首次默认 PAPER2-LOCAL。\n`,
+    `本机采集试点：${baseUrl}/collect.html\n实验者控制后台：${baseUrl}/admin.html\n参与码与管理员密钥保存在 private/collection/local-settings.json；首次默认参与码 PAPER2-LOCAL。\n`,
   );
   await import(new URL('../dist-server/main.js', import.meta.url).href);
 } else {

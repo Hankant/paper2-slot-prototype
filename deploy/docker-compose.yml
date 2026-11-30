@@ -22,7 +22,8 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "5200"
-      DATA_PATH: /data/collection.db
+      DATA_PATH: ${COLLECTION_DATA_PATH:-/data/collection.db}
+      REWARD_PER_POINT_CNY: ${REWARD_PER_POINT_CNY:-}
       STATIC_DIR: /app/dist
       SECURE_COOKIES: "true"
       # Fail fast if secrets are missing instead of starting with defaults.

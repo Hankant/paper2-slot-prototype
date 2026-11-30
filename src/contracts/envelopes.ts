@@ -159,7 +159,7 @@ export interface EventPayloadMap {
     block_id: string;
     instrument_version: string;
     wording_profile: 'SELF_AI' | 'HUMAN_AI';
-    position: 'pre' | 'post';
+    position: 'pre' | 'mid' | 'post';
     comprehension_errors?: Array<{ item_id: string; incorrect_count: number }>;
     item_order: string[];
     responses: Array<{

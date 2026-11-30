@@ -388,7 +388,10 @@ export class ImmersiveRun {
                 : type === 'questionnaire_block_submitted'
                   ? (payload as EventPayloadMap['questionnaire_block_submitted']).position === 'pre'
                     ? 'profile'
-                    : 'finalizing'
+                    : (payload as EventPayloadMap['questionnaire_block_submitted']).position ===
+                        'mid'
+                      ? 'main'
+                      : 'finalizing'
                   : // minimax (2026-09-23): route the trial-level `phase` field
                     // by `block_kind`. test → practice; formal → main. Falls
                     // back to 'main' when the trial has no block_kind (e.g.
@@ -437,13 +440,35 @@ export class ImmersiveRun {
   async predict(id: string, confidence: number | null): Promise<void> {
     if (this.stage !== 'prediction') throw new Error('独立预测已经锁定');
     const value = this.confidence ?? confidence;
-    if (value === null || !Number.isFinite(value))
-      throw new Error('请先评估本轮预测的把握');
+    if (value === null || !Number.isFinite(value)) throw new Error('请先评估本轮预测的把握');
     this.independent ||= id;
     this.confidence = value;
     await this.save('prediction_submitted', this.selection(this.independent));
     await this.save('confidence_submitted', { confidence_percent: value });
     this.move('source');
+  }
+  /** A lever pull is the choice itself. Do not invent confidence or source-choice responses. */
+  async prepareContinuousPractice(id: string): Promise<TrialFeedback> {
+    const block = this.session.experiment_plan?.modules.find(
+      (m) => m.kind === 'trials' && m.block.block_id === this.trial.block_id,
+    );
+    if (
+      block?.kind !== 'trials' ||
+      block.block.block_kind !== 'test' ||
+      !block.block.continuous_practice
+    )
+      throw new Error('当前不是连续试玩环节');
+    this.independent ||= id;
+    if (id !== this.independent)
+      throw new Error(`上次操作尚未确认，请重试机器 ${this.independent}`);
+    await this.save('prediction_submitted', this.selection(this.independent));
+    this.final ||= this.independent;
+    await this.save('final_prediction_submitted', {
+      ...this.selection(this.final),
+      changed_after_advice: false,
+    });
+    this.move('ready');
+    return this.startDraw();
   }
   async chooseSource(source: 'human' | 'ai'): Promise<void> {
     if (this.stage !== 'source') throw new Error('请先确认独立预测');

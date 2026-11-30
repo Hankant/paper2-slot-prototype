@@ -18,6 +18,7 @@ export interface QuestionnaireMountOptions {
   readonly draftSessionId?: string;
   readonly isSubmitted: (blockId: string) => boolean;
   readonly submit: (payload: QuestionnaireBlockPayload) => Promise<void>;
+  readonly reviewGuide?: (host: HTMLElement) => Promise<void>;
 }
 
 function shuffled<T>(values: ReadonlyArray<T>): T[] {
@@ -30,13 +31,16 @@ function shuffled<T>(values: ReadonlyArray<T>): T[] {
 }
 
 function renderScale(question: Extract<QuestionnaireQuestion, { kind: 'slider' | 'likert' }>) {
+  const special = question.specialOptions?.length
+    ? `<div class="questionnaire-special-options">${question.specialOptions.map((o) => `<label><input type="radio" name="${question.id}" value="${o.value}" data-question-id="${question.id}" data-special-response="true"><span>${o.label}</span></label>`).join('')}</div>`
+    : '';
   if (question.kind === 'slider') {
     const midpoint = Math.round((question.min + question.max) / 2);
-    return `<div class="questionnaire-slider-wrap"><div class="questionnaire-slider-value" data-value-for="${question.id}">尚未作答</div><input type="range" min="${question.min}" max="${question.max}" step="${question.step}" value="${midpoint}" data-question-id="${question.id}" aria-label="${question.prompt}"><div class="questionnaire-scale-labels"><span>${question.minLabel}</span><span>${question.maxLabel}</span></div></div>`;
+    return `<div class="questionnaire-slider-wrap"><div class="questionnaire-slider-value" data-value-for="${question.id}">尚未作答</div><input type="range" min="${question.min}" max="${question.max}" step="${question.step}" value="${midpoint}" data-question-id="${question.id}" aria-label="${question.prompt}"><div class="questionnaire-scale-labels"><span>${question.minLabel}</span><span>${question.maxLabel}</span></div></div>${special}`;
   }
   const values: number[] = [];
   for (let value = question.min; value <= question.max; value += question.step) values.push(value);
-  return `<div class="questionnaire-likert"><span>${question.minLabel}</span><div class="questionnaire-likert-options">${values.map((value) => `<label><input type="radio" name="${question.id}" value="${value}" data-question-id="${question.id}"><b>${value}</b></label>`).join('')}</div><span>${question.maxLabel}</span></div>`;
+  return `<div class="questionnaire-likert"><span>${question.minLabel}</span><div class="questionnaire-likert-options">${values.map((value) => `<label><input type="radio" name="${question.id}" value="${value}" data-question-id="${question.id}" aria-label="${value}，${question.prompt}"><b>${value}</b></label>`).join('')}</div><span>${question.maxLabel}</span></div>${special}`;
 }
 
 function renderQuestion(question: QuestionnaireQuestion, index: number): string {
@@ -60,6 +64,7 @@ async function mountBlock(
   block: QuestionnaireBlock,
   submit: (payload: QuestionnaireBlockPayload) => Promise<void>,
   draftKey?: string,
+  reviewGuide?: QuestionnaireMountOptions['reviewGuide'],
 ): Promise<void> {
   type Draft = {
     order: string[];
@@ -102,7 +107,10 @@ async function mountBlock(
       ? shuffled(block.questions)
       : [...block.questions];
   const shownAt = performance.now();
-  const elapsed = () => (draft?.elapsed ?? 0) + Math.round(performance.now() - shownAt);
+  let reviewingSince: number | null = null;
+  let reviewTime = 0;
+  const elapsed = () =>
+    (draft?.elapsed ?? 0) + Math.round((reviewingSince ?? performance.now()) - shownAt - reviewTime);
   const answeredAt = new Map<string, number>(Object.entries(draft?.times ?? {}));
   const values = new Map<string, QuestionnaireResponseValue>(Object.entries(draft?.values ?? {}));
   const errors = new Map<string, number>(Object.entries(draft?.errors ?? {}));
@@ -141,6 +149,36 @@ async function mountBlock(
       : '未启用草稿保存，请完成本页后提交。';
   };
   requireElement(overlay, 'form').prepend(draftStatus);
+  if (reviewGuide) {
+    const review = document.createElement('button');
+    review.className = 'secondary questionnaire-review-guide';
+    review.type = 'button';
+    review.textContent = '← 返回操作引导';
+    requireElement(overlay, 'form').before(review);
+    review.onclick = async () => {
+      const submitButton = requireElement<HTMLButtonElement>(overlay, 'button[type="submit"]');
+      if (reviewingSince !== null || submitButton.disabled) return;
+      reviewingSince = performance.now();
+      const scroll = window.scrollY;
+      persist();
+      overlay.hidden = true;
+      const host = document.createElement('div');
+      root.append(host);
+      try {
+        await reviewGuide(host);
+      } catch {
+        requireElement(overlay, '.questionnaire-form-error').textContent =
+          '操作引导暂时打不开，请重试。';
+      } finally {
+        reviewTime += performance.now() - reviewingSince;
+        reviewingSince = null;
+        host.remove();
+        overlay.hidden = false;
+        window.scrollTo(0, scroll);
+        review.focus({ preventScroll: true });
+      }
+    };
+  }
   persist();
   showDraftStatus();
   const onHide = () => persist();
@@ -154,11 +192,15 @@ async function mountBlock(
       .forEach((input) => {
         if (input instanceof HTMLInputElement && input.type === 'radio')
           input.checked = String(value) === input.value;
-        else input.value = String(value);
+        else if (input instanceof HTMLInputElement && input.type === 'range') {
+          if (typeof value === 'number') input.value = String(value);
+        } else input.value = String(value);
       });
     if (q.kind === 'slider')
       requireElement(overlay, `[data-value-for="${q.id}"]`).textContent =
-        String(value) + (q.valueSuffix ?? '');
+        typeof value === 'number'
+          ? String(value) + (q.valueSuffix ?? '')
+          : (q.specialOptions?.find((o) => o.value === value)?.label ?? '尚未作答');
   }
   const lockAnswers = () => {
     overlay
@@ -184,7 +226,11 @@ async function mountBlock(
     input.addEventListener('change', () => {
       const id = input.dataset.questionId ?? '';
       const question = questions.find((q) => q.id === id);
-      setValue(id, question?.kind === 'likert' ? Number(input.value) : input.value);
+      const special = input.dataset.specialResponse === 'true';
+      setValue(id, question?.kind === 'likert' && !special ? Number(input.value) : input.value);
+      if (question?.kind === 'slider' && special)
+        requireElement(overlay, `[data-value-for="${id}"]`).textContent =
+          question.specialOptions?.find((o) => o.value === input.value)?.label ?? '';
     });
   });
   overlay.querySelectorAll<HTMLInputElement>('input[type="range"]').forEach((input) => {
@@ -192,6 +238,11 @@ async function mountBlock(
       const id = input.dataset.questionId ?? '';
       const question = questions.find((item) => item.id === id);
       setValue(id, Number(input.value));
+      overlay
+        .querySelectorAll<HTMLInputElement>(`input[type="radio"][data-question-id="${id}"]`)
+        .forEach((radio) => {
+          radio.checked = false;
+        });
       requireElement<HTMLElement>(overlay, `[data-value-for="${id}"]`).textContent =
         `${input.value}${question && 'valueSuffix' in question ? (question.valueSuffix ?? '') : ''}`;
     });
@@ -297,7 +348,14 @@ export async function mountQuestionnaireSequence(
       ? `paper2.questionnaire.v1:${options.draftSessionId}:${instrument.version}:${block.id}`
       : undefined;
     if (!options.isSubmitted(block.id))
-      await mountBlock(root, instrument, block, options.submit, key);
+      await mountBlock(
+        root,
+        instrument,
+        block,
+        options.submit,
+        key,
+        block.id === 'pre-comprehension' ? options.reviewGuide : undefined,
+      );
     else if (key)
       try {
         sessionStorage.removeItem(key);

@@ -67,7 +67,7 @@ interface PracticeState {
   attempts: Attempt[];
 }
 const ids: Machine[] = ['A', 'B', 'C'];
-const PRACTICE_LIMIT = 10;
+const PRACTICE_LIMIT = 5;
 const key = 'paper2-continuous-practice-v1';
 const fresh = (): PracticeState => ({ version: 1, deck: [], attempts: [] });
 let state = fresh();
@@ -85,7 +85,7 @@ try {
       s.attempts.length <= s.deck.length &&
       s.attempts.every((x, i) => x.winner === s.deck[i])
     )
-      state = s;
+      state = { ...s, attempts: s.attempts.slice(0, PRACTICE_LIMIT) };
   }
 } catch {
   storageAvailable = false;
@@ -117,12 +117,12 @@ function extendDeck() {
 const root = document.querySelector<HTMLElement>('#paper2-immersive-root') ?? document.body;
 root.innerHTML = `<div class="practice-room">
 <header class="room-header"><a href="./preview-immersive.html">p. <span>PREDICTION LAB</span></a><span class="room-badge">连续试玩 · 交互原型</span></header>
-<main><div class="room-intro"><div><p class="room-kicker">先熟悉它们，再做你的选择</p><h1>选一台，拉一下。</h1><p>拉动你看好的机器，看看这次能否中奖。<br>三台机器共用 10 次试玩机会，可以继续玩同一台，也可以随时换台。</p></div><div class="session-count"><strong id="pull-count">0</strong><span id="remaining-count"></span><span>三台共用 · 不计正式成绩</span></div></div>
+<main><div class="room-intro"><div><p class="room-kicker">先熟悉它们，再做你的选择</p><h1>选一台，拉一下。</h1><p>拉动你看好的机器，看看这次能否中奖。<br>三台机器共用 5 次试玩机会，可以继续玩同一台，也可以随时换台。</p></div><div class="session-count"><strong id="pull-count">0</strong><span id="remaining-count"></span><span>三台共用 · 不计正式成绩</span></div></div>
 <div class="room-status" role="status" aria-live="polite">向下拉动红色手柄，或直接点击它。</div>
 <section class="room-machines" aria-label="三台试玩机器">${ids.map((id, i) => `<article class="cabinet" data-machine="${id}"><div class="cabinet-top"><span>NO. ${id}</span><span class="cabinet-light"></span></div><h2>机器 ${id}</h2><div class="cabinet-reels" aria-label="机器 ${id} 转轮">${['cherry', 'lemon', 'bell'].map((s) => `<div class="reel">${symbol(s)}</div>`).join('')}</div><div class="cabinet-result" id="result-${id}">等你来试</div><div class="cabinet-grille"></div><button class="machine-lever" aria-label="拉动机器 ${id}" data-id="${id}"><span class="lever-track"></span><span class="lever-handle"></span><span class="lever-caption">拉动 ${id}</span></button><div class="cabinet-foot">${['THE ORCHARD', 'THE GROVE', 'THE GARDEN'][i]}</div><section class="machine-memory"><div><span>你的试玩</span><b id="stats-${id}">尚未试玩</b></div><div class="memory-dots" id="history-${id}" aria-label="机器 ${id} 最近试玩结果"></div></section></article>`).join('')}</section>
 <section class="room-record" aria-label="你的试玩记录"><div><h2>你的试玩记录</h2><p id="personal-wins"></p></div><div id="personal-history" class="winner-history"></div></section>
 <footer class="room-footer"><span id="storage-note"></span><a href="./preview-immersive.html">返回原实验流程 →</a></footer>
-<details class="prototype-note"><summary>原型说明</summary><p>这是独立的交互试玩，不上传实验数据。三台机器合计最多试玩 10 次，当前使用演示剧本的前 10 次结果。演示剧本每 20 次包含 A 中奖 10 次、B 中奖 6 次、C 中奖 4 次，顺序随机；这些比例尚未确认为正式条件。当前未接入 AI 或正式问卷，试玩是否足以形成认识仍需预试确认。</p></details>
+<details class="prototype-note"><summary>原型说明</summary><p>这是独立的交互试玩，不上传实验数据。三台机器合计最多试玩 5 次，当前使用演示剧本的前 5 次结果。演示剧本每 20 次包含 A 中奖 10 次、B 中奖 6 次、C 中奖 4 次，顺序随机；这些比例尚未确认为正式条件。当前未接入 AI 或正式问卷，试玩是否足以形成认识仍需预试确认。</p></details>
 </main></div>`;
 const el = <T extends HTMLElement>(s: string) => requireElement<T>(root, s);
 let busy = false;
@@ -134,7 +134,7 @@ function update() {
     b.disabled = busy || remaining === 0;
   });
   if (remaining === 0)
-    el('.room-status').textContent = '10 次试玩已结束。你可以查看各台机器的试玩记录。';
+    el('.room-status').textContent = '5 次试玩已结束。你可以查看各台机器的试玩记录。';
   for (const id of ids) {
     const attempts = state.attempts.filter((a) => a.machine === id);
     const last = attempts.at(-1);

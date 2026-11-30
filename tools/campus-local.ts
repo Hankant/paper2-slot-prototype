@@ -48,9 +48,10 @@ Object.assign(process.env, {
   STATIC_DIR: path.resolve('dist'),
   SECURE_COOKIES: 'false',
   NODE_ENV: 'development',
-  HUMAN_AVERAGE_HIT_RATE: String(settings.humanAverageHitRate ?? 0.55),
+  HUMAN_AVERAGE_HIT_RATE: String(settings.humanAverageHitRate ?? 0.46),
   AI_HIT_RATE: String(settings.aiHitRate ?? 0.6),
-  AI_ACCURACY_TIER: settings.aiAccuracyTier ?? 'plus_5pp',
+  AI_ACCURACY_TIER:
+    settings.aiAccuracyTier ?? `ai_${Math.round((settings.aiHitRate ?? 0.6) * 100)}`,
   POINTS_PER_CORRECT: String(settings.pointsPerCorrect ?? 10),
   REWARD_PER_POINT_CNY:
     settings.rewardPerPointCny === null || settings.rewardPerPointCny === undefined
@@ -61,6 +62,7 @@ Object.assign(process.env, {
 process.stdout.write(
   `校内采集模式（仅限同一校园网访问，不是公网地址）\n` +
     `参与链接：\n${lanUrls.map((url) => `  ${url}`).join('\n')}\n` +
+    `实验者控制后台：http://127.0.0.1:${settings.port}/admin.html（密钥见 private/collection/local-settings.json）\n` +
     `参与码：${settings.entryCode}\n` +
     `把链接粘到任意离线二维码工具即可生成现场二维码；IP 变化后重跑本命令获取新链接。\n` +
     `首次运行如弹出 Windows 防火墙提示，请允许"专用网络"访问。\n`,

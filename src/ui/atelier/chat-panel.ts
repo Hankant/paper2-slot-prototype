@@ -1,13 +1,26 @@
-import { CLIENT_VERSION, CONTRACT_VERSION, type ChatRequest, type ChatService } from '@contracts';
+import {
+  CLIENT_VERSION,
+  CONTRACT_VERSION,
+  hasFreePulls,
+  hasScheduledAiVersions,
+  type ChatRequest,
+  type ChatService,
+} from '@contracts';
 import { readChatStream } from '../../experiment/chat-stream-reader.js';
 import { type ImmersiveRun } from '../../experiment/immersive-run.js';
-import { STANDARD_QUESTION, FOLLOWUP_QUESTION } from '../../domain/chat-materials.js';
+import {
+  ADVICE_DISPLAY_NAME,
+  STANDARD_QUESTION,
+  FOLLOWUP_QUESTION,
+} from '../../domain/chat-materials.js';
 import { arrow, spark } from './symbols.js';
 import { randomId } from '../../uuid.js';
+import { AI_VERSION_ROUNDS, aiVersionById } from '../../domain/ai-versions.js';
 import { requireElement } from './dom.js';
 
 interface Message {
   request: ChatRequest;
+  prefix: string;
   text: string;
   completed: boolean;
   node: HTMLElement;
@@ -23,6 +36,7 @@ export class ChatPanel {
   private finish: HTMLButtonElement;
   private send: HTMLButtonElement;
   private resume: HTMLButtonElement;
+  private readonly versionIntro: string;
   private readonly onVisibility = (): void => {
     if (document.hidden) this.active?.abort();
   };
@@ -31,19 +45,31 @@ export class ChatPanel {
     private service: ChatService,
     onFinish: () => void,
   ) {
+    const branded = hasFreePulls(run.session.experiment_plan?.version);
+    const version =
+      hasScheduledAiVersions(run.session.experiment_plan?.version)
+        ? aiVersionById(run.trial.performance_reference.ai_accuracy_tier)
+        : undefined;
+    const displayName = version?.label ?? (branded ? ADVICE_DISPLAY_NAME : '研究助手');
+    const roundInVersion = (run.trial.trial_index_in_block % AI_VERSION_ROUNDS) + 1;
+    const switching = roundInVersion === 1 && run.trial.trial_index_in_block > 0;
+    const versionGreeting = switching ? '现在切换到 ' : '我是 ';
+    this.versionIntro = version
+      ? `${versionGreeting}${version.label}，这个版本的设定命中率为 ${version.percent}%。这是本版本的第 ${roundInVersion} 轮，每个版本各 ${AI_VERSION_ROUNDS} 轮，正式任务共 ${run.trial.block_total_trials} 轮。\n\n`
+      : '';
     this.dialog = document.createElement('dialog');
     this.dialog.className = 'assistant-dialog';
-    this.dialog.setAttribute('aria-label', '研究助手对话');
+    this.dialog.setAttribute('aria-label', displayName + '对话');
     this.dialog.innerHTML = `<div class="chat-shell">
-      <header class="chat-header"><div class="assistant-brand">${spark}<div>研究助手<small>本轮独立会话</small></div></div><button class="chat-close" aria-label="收起对话">✕</button></header>
-      <div class="chat-context"><span>第 01 轮</span><span>你的独立预测 <b>机器 ${run.independent}</b></span><span class="script-label">模拟助手</span></div>
+      <header class="chat-header"><div class="assistant-brand">${spark}<div>${displayName}<small>本轮独立会话</small></div></div><button class="chat-close" aria-label="收起对话">✕</button></header>
+      <div class="chat-context"><span>第 ${run.trial.trial_index_in_block + 1} 轮</span><span>你的独立预测 <b>机器 ${run.independent}</b></span>${branded ? '' : '<span class="script-label">模拟助手</span>'}</div>
       <div class="conversation"><div class="chat-welcome">${spark}<h2>一起看看这一轮。</h2><p>向助手请求建议，再由你确认最终预测。</p></div><div class="messages"></div></div>
       <button class="scroll-latest" hidden>回到最新消息 ↓</button>
       <div class="chat-controls"><p class="chat-status" role="status"></p><button class="resume-chat" hidden>继续读取同一回答</button>
       <div class="question-chips"><button data-question="prediction">本轮预测</button><button data-question="explain">如何使用建议</button></div>
       <div class="composer"><textarea rows="2" aria-label="给研究助手发消息" maxlength="2000"></textarea><button class="send-chat" aria-label="发送消息">${arrow}</button></div>
-      <p class="chat-disclosure">固定材料演示 · 支持上方标准问题 · 未连接真实模型</p>
-      <button class="primary finish-chat" disabled>返回并确认最终预测 <span>↗</span></button></div></div>`;
+      <p class="chat-disclosure">${branded ? '可点上方的常用问题继续对话' : '固定材料演示 · 支持上方标准问题 · 未连接真实模型'}</p>
+      <button class="primary finish-chat" disabled>${branded ? '返回选择下注机器' : '返回并确认最终预测'} <span>↗</span></button></div></div>`;
     document.body.append(this.dialog);
     this.input = this.get('textarea');
     this.input.value = STANDARD_QUESTION;
@@ -96,12 +122,37 @@ export class ChatPanel {
       latest.hidden = this.body.scrollHeight - this.body.scrollTop - this.body.clientHeight < 70;
     };
   }
+  private trialHistoryIntro(): string {
+    if (!hasFreePulls(this.run.session.experiment_plan?.version)) return '';
+    const counts = new Map(
+      this.run.trial.machines.map(({ machine_id }) => [machine_id, { hits: 0, total: 0 }]),
+    );
+    for (const entry of this.run.audit) {
+      if (entry.type !== 'free_pull_result') continue;
+      const data = entry.data as { machine: string; hit: boolean } | null;
+      const count = data && counts.get(data.machine);
+      if (!count || typeof data.hit !== 'boolean') continue;
+      count.total += 1;
+      if (data.hit) count.hits += 1;
+    }
+    if ([...counts.values()].every((count) => count.total === 0)) {
+      return '你还没有试拉记录。我先给你本轮的建议。\n\n';
+    }
+    const observations = [...counts].map(([machine, count]) =>
+      count.total
+        ? `机器 ${machine} 试拉了 ${count.total} 次，中了 ${count.hits} 次`
+        : `机器 ${machine} 还没试过`,
+    );
+    return `我先看了你的试拉记录：${observations.join('；')}。试拉次数少时，结果容易波动，可以先把这几次的表现当作参考。\n\n`;
+  }
+
   private get<T extends HTMLElement>(selector: string): T {
     return requireElement<T>(this.dialog, selector);
   }
-  open(): void {
+  open(showRecommendation = false): void {
     this.dialog.showModal();
     this.run.note('chat_opened');
+    if (showRecommendation && !this.messages.length) void this.submit();
   }
   dispose(): void {
     this.active?.abort();
@@ -156,6 +207,7 @@ export class ChatPanel {
     this.get('.messages').append(user, answer);
     const message: Message = {
       request,
+      prefix: text === STANDARD_QUESTION ? this.versionIntro + this.trialHistoryIntro() : '',
       text: '',
       completed: false,
       node: requireElement(answer, '.answer-text'),
@@ -186,7 +238,7 @@ export class ChatPanel {
             const follow =
               this.body.scrollHeight - this.body.scrollTop - this.body.clientHeight < 80;
             message.text = accumulated;
-            message.node.textContent = accumulated;
+            message.node.textContent = message.prefix + accumulated;
             if (follow) this.body.scrollTop = this.body.scrollHeight;
             this.run.note('chat_fragment_rendered', {
               request_id: message.request.request_id,
@@ -214,7 +266,7 @@ export class ChatPanel {
         }
         this.run.note('chat_display_completed', {
           request_id: message.request.request_id,
-          text: message.text,
+          text: message.prefix + message.text,
         });
         this.status.textContent = this.run.chatCompleted
           ? '回答完成。你可以继续提问，或返回确认预测。'
@@ -225,7 +277,7 @@ export class ChatPanel {
           copy.textContent = '复制回答';
           copy.onclick = async () => {
             try {
-              await navigator.clipboard.writeText(message.text);
+              await navigator.clipboard.writeText(message.prefix + message.text);
               copy.textContent = '已复制';
             } catch {
               this.status.textContent = '无法访问剪贴板，请选择文字复制。';

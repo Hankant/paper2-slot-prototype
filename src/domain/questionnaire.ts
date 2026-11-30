@@ -1,6 +1,6 @@
 import type { EventPayloadMap } from '@contracts';
 
-export type QuestionnairePosition = 'pre' | 'post';
+export type QuestionnairePosition = 'pre' | 'mid' | 'post';
 export type QuestionnaireResponseValue = string | number | string[] | null;
 
 export interface QuestionnaireOption {
@@ -30,6 +30,8 @@ export interface ScaleQuestion extends QuestionBase {
   readonly minLabel: string;
   readonly maxLabel: string;
   readonly valueSuffix?: string;
+  /** Explicit nonnumeric responses, saved as strings rather than zero/midpoint. */
+  readonly specialOptions?: ReadonlyArray<QuestionnaireOption>;
 }
 
 export interface TextQuestion extends QuestionBase {
@@ -90,6 +92,11 @@ export function defineQuestionnaireInstrument(
       } else if (question.kind === 'slider' || question.kind === 'likert') {
         assert(question.max > question.min, `${question.id} 的量尺上限必须大于下限`);
         assert(question.step > 0, `${question.id} 的步长必须大于 0`);
+        const values = question.specialOptions?.map((o) => o.value) ?? [];
+        assert(
+          new Set(values).size === values.length && values.every((v) => v.trim().length > 0),
+          `${question.id} 特殊选项无效`,
+        );
       } else if (question.kind === 'text') {
         assert(question.maxLength > 0, `${question.id} 的最大长度必须大于 0`);
       }

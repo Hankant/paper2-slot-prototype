@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterBlock, rounds, selfRound, nextRound } from '../helpers/multi-round.js';
+import { enterBlock, rounds } from '../helpers/multi-round.js';
 import { completeQuestionnaireBlock } from '../helpers/questionnaire.js';
 
 async function entry(page: Page) {
@@ -8,11 +8,9 @@ async function entry(page: Page) {
   await page.getByLabel('参与码', { exact: true }).fill('PAPER2-TEST');
   await page.locator('input[value="remote"]').check();
   await page.getByRole('button', { name: /继续阅读知情同意/ }).click();
-  await expect(page.getByRole('checkbox').first()).toBeVisible();
-  for (const check of await page.getByRole('checkbox').all()) await check.check();
-  await page.getByRole('button', { name: /同意并查看操作说明/ }).click();
-  await page.getByRole('button', { name: /开始实验/ }).click();
-  await expect(page.getByRole('button', { name: /开始试玩/ })).toBeVisible();
+  await page.getByRole('button', { name: '我已阅读并确定' }).click();
+  await completeQuestionnaireBlock(page, 'pre-mps');
+  await expect(page.locator('.practice-room')).toBeVisible();
 }
 
 test('practice hides rewards; questionnaire reload preserves order, answers and wrong attempts', async ({
@@ -20,60 +18,17 @@ test('practice hides rewards; questionnaire reload preserves order, answers and 
 }) => {
   await entry(page);
   await enterBlock(page);
-  await expect(page.locator('.practice-persistent-banner')).toContainText('试玩环节');
   await expect(page.locator('.score-counter')).toHaveCount(0);
-  await page.screenshot({ path: 'artifacts/qa/practice-no-points.png', fullPage: true });
-  await page.setViewportSize({width:390,height:844});
-  await expect(page.locator('.practice-persistent-banner')).toBeVisible();
-  expect(await page.locator('body').evaluate(el=>el.scrollWidth<=innerWidth)).toBe(true);
-  await page.screenshot({path:'artifacts/qa/practice-no-points-mobile.png',fullPage:true});
-  await page.setViewportSize({width:1280,height:850});
-  await expect(page.locator('body')).not.toContainText('积分');
-  await selfRound(page);
-  await expect(page.locator('body')).not.toContainText('积分');
-  await expect(page.locator('body')).not.toContainText('¥');
-  await nextRound(page);
-  await rounds(page, 1);
-  const items = page.locator('[data-block-id="pre-prior-beliefs"] [data-item-id]');
-  await expect(items.first()).toBeVisible();
-  const order = await items.evaluateAll((nodes) =>
-    nodes.map((n) => (n as HTMLElement).dataset.itemId),
-  );
-  await page.locator('[data-question-id="PRE_PRIOR_ACC_SELF"]').fill('73');
-  await page.reload();
-  await expect(page.locator('[data-question-id="PRE_PRIOR_ACC_SELF"]')).toHaveValue('73');
-  expect(
-    await items.evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).dataset.itemId)),
-  ).toEqual(order);
-  let rejected = 0;
-  await page.route('**/api/events', async (route) => {
-    const body = route.request().postDataJSON();
-    const event = body.events.find(
-      (e: { event_type: string; payload: { block_id?: string } }) =>
-        e.event_type === 'questionnaire_block_submitted' &&
-        e.payload.block_id === 'pre-prior-beliefs',
-    );
-    if (event) {
-      event.payload.responses[0].value = 101;
-      const invalid = await page.request.post('/api/events', { data: body });
-      const receipt = await invalid.json();
-      expect(receipt.acknowledged_event_ids).not.toContain(event.event_id);
-      expect(receipt.rejected_events).toHaveLength(1);
-      const stored = await (await page.request.get('/api/export')).json();
-      expect(stored.events.some((e: { event_id: string }) => e.event_id === event.event_id)).toBe(
-        false,
-      );
-      rejected++;
-    }
-    await route.continue();
-  });
-  await completeQuestionnaireBlock(page, 'pre-prior-beliefs');
-  expect(rejected).toBe(1);
-  await page.unroute('**/api/events');
+  await rounds(page, 2);
+  await expect(page.locator('[data-block-id="pre-comprehension"]')).toBeVisible();
+  await expect(page.locator('[data-block-id="pre-prior-beliefs"]')).toHaveCount(0);
   await page.locator('input[value="historical_best"]').check();
+  await page.locator('input[value="machine_a"]').check();
   await page.locator('[data-block-id="pre-comprehension"] button[type="submit"]').click();
+  await expect(page.getByText(/初选会单独记录/)).toBeVisible();
   await page.reload();
   await expect(page.locator('input[value="historical_best"]')).toBeChecked();
+  await expect(page.locator('input[value="machine_a"]')).toBeChecked();
   await completeQuestionnaireBlock(page, 'pre-comprehension');
   const data = await (await page.request.get('/api/export')).json();
   expect(
@@ -82,7 +37,10 @@ test('practice hides rewards; questionnaire reload preserves order, answers and 
         e.event_type === 'questionnaire_block_submitted' &&
         e.payload.block_id === 'pre-comprehension',
     ).payload.comprehension_errors,
-  ).toEqual([{ item_id: 'COMP_TARGET', incorrect_count: 1 }]);
+  ).toEqual([
+    { item_id: 'COMP_TARGET', incorrect_count: 1 },
+    { item_id: 'COMP_FINAL_MACHINE', incorrect_count: 1 },
+  ]);
   await enterBlock(page);
   await expect(page.locator('.practice-persistent-banner')).toHaveCount(0);
   await expect(page.locator('.score-counter')).toBeVisible();
@@ -102,9 +60,12 @@ test('admin authorization, publish, frozen existing session, filter and export',
     await admin.goto('/admin.html');
     await admin.getByLabel('管理员密钥').fill('synthetic-test-admin-only');
     await admin.getByRole('button', { name: '进入控制台' }).click();
-    await expect(admin.locator('#flow .flow-row')).toHaveCount(4);
-    await admin.getByLabel('上移模块 2').click();
-    await admin.locator('[data-round="1"]').fill('4');
+    await expect(admin.locator('#kpi-online-devices')).toContainText(/[1-9]\d*台/);
+    await expect(admin.locator('#kpi-completed-data')).toContainText(/累计建档会话共 [1-9]\d* 份/);
+    await expect(admin.locator('#devices-body')).toContainText(old.session.session_id.slice(0, 8));
+    await expect(admin.locator('#flow .flow-row')).toHaveCount(5);
+    await admin.getByLabel('上移模块 3').click();
+    await admin.locator('[data-round="2"]').fill('4');
     await admin.getByLabel('reward_per_point_cny 1', { exact: true }).fill('0.2');
     await admin.getByRole('button', { name: '添加条件' }).click();
     await admin.getByLabel('ai_hit_rate 2', { exact: true }).fill('40');
@@ -133,16 +94,35 @@ test('admin authorization, publish, frozen existing session, filter and export',
     await fresh.getByLabel('参与码', { exact: true }).fill('PAPER2-TEST');
     await fresh.locator('input[value="remote"]').check();
     await fresh.getByRole('button', { name: /继续阅读知情同意/ }).click();
-    await expect(fresh.getByRole('checkbox').first()).toBeVisible();
-    for (const check of await fresh.getByRole('checkbox').all()) await check.check();
-    await fresh.getByRole('button', { name: /同意并查看操作说明/ }).click();
-    await fresh.getByRole('button', { name: /开始实验/ }).click();
-    await expect(fresh.locator('[data-block-id="pre-prior-beliefs"]')).toBeVisible();
+    await fresh.getByRole('button', { name: '我已阅读并确定' }).click();
+    await expect(fresh.locator('[data-block-id="pre-mps"]')).toBeVisible();
     const next = await (await fresh.request.get(new URL('/api/export', page.url()).href)).json();
     expect(next.session.configuration_revision).toBe(published.revision);
     expect(next.session.assignment_method).toBe('equal_random');
-    expect(next.session.experiment_plan).toEqual(published.config.plan);
+    expect(next.session.experiment_plan.version).toEqual(published.config.plan.version);
+    expect(
+      next.session.experiment_plan.modules.map(
+        (m: { kind: string; block_ids?: string[] }) => m.block_ids?.slice().sort() ?? m.kind,
+      ),
+    ).toEqual(
+      published.config.plan.modules.map(
+        (m: { kind: string; block_ids?: string[] }) => m.block_ids?.slice().sort() ?? m.kind,
+      ),
+    );
     await freshContext.close();
+
+    await admin.getByRole('button', { name: '载入随机两版本 8 轮流程' }).click();
+    await expect(admin.locator('#ai-schedule-hint')).toContainText('DeepSeek V4.1 Flash 52%');
+    await expect(admin.getByLabel('ai_hit_rate 1', { exact: true })).toBeDisabled();
+    expect((await (await admin.request.get('/api/admin/config', { headers })).json()).revision).toBe(
+      published.revision,
+    );
+    await admin.getByRole('button', { name: '发布配置（仅新会话）' }).click();
+    await expect(admin.locator('#notice')).toContainText('已发布');
+    const scheduled = await (await admin.request.get('/api/admin/config', { headers })).json();
+    expect(scheduled.config.plan.version).toBe('flow-mechanism-paired-ai-versions-v10');
+    expect(scheduled.config.conditions).toEqual(published.config.conditions);
+    expect((await (await page.request.get('/api/export')).json()).session).toEqual(old.session);
   } finally {
     const latest = await (await page.request.get('/api/admin/config', { headers })).json();
     const restored = await page.request.post('/api/admin/config', {

@@ -1,4 +1,32 @@
 import { z } from 'zod';
+import { AI_VERSION_FORMAL_ROUNDS, PAIRED_AI_FORMAL_ROUNDS } from '../domain/ai-versions.js';
+
+export const BETTING_PLAN_VERSION = 'flow-mechanism-betting-v5';
+export const REQUIRED_ADVICE_PLAN_VERSION = 'flow-mechanism-betting-v6';
+export const FREE_PULL_PLAN_VERSION = 'flow-mechanism-free-pull-v7';
+export const DIRECT_GUIDE_PLAN_VERSION = 'flow-mechanism-direct-guide-v8';
+export const THREE_AI_VERSIONS_PLAN = 'flow-mechanism-three-ai-versions-v9';
+export const PAIRED_AI_VERSIONS_PLAN = 'flow-mechanism-paired-ai-versions-v10';
+
+export function hasScheduledAiVersions(version?: string): boolean {
+  return version === THREE_AI_VERSIONS_PLAN || version === PAIRED_AI_VERSIONS_PLAN;
+}
+
+export function usesDirectGuide(version?: string): boolean {
+  return version === DIRECT_GUIDE_PLAN_VERSION || hasScheduledAiVersions(version);
+}
+
+export function hasFreePulls(version?: string): boolean {
+  return version === FREE_PULL_PLAN_VERSION || usesDirectGuide(version);
+}
+
+export function requiresAdvice(version?: string): boolean {
+  return version === REQUIRED_ADVICE_PLAN_VERSION || hasFreePulls(version);
+}
+
+export function isBettingPlan(version?: string): boolean {
+  return version === BETTING_PLAN_VERSION || requiresAdvice(version);
+}
 
 export const blockSpecSchema = z
   .object({
@@ -10,6 +38,7 @@ export const blockSpecSchema = z
     intro_notice: z.string().min(1),
     outro_notice: z.string().min(1),
     scores_excluded_from_formal: z.boolean(),
+    continuous_practice: z.boolean().optional(),
   })
   .strict();
 
@@ -24,7 +53,7 @@ export const experimentPlanSchema = z
             .object({
               kind: z.literal('questionnaire'),
               module_id: z.string().min(1),
-              position: z.enum(['pre', 'post']),
+              position: z.enum(['pre', 'mid', 'post']),
               instrument_version: z.string().min(1),
               block_ids: z.array(z.string().min(1)).min(1),
             })
@@ -48,6 +77,18 @@ export const experimentPlanSchema = z
         code: z.ZodIssueCode.custom,
         message: '流程需要试次模块、唯一模块/问卷 ID，以及连续的试次模块索引',
       });
+    if (hasScheduledAiVersions(plan.version)) {
+      const formal = blocks.filter((block) => block.block_kind === 'formal');
+      const rounds = plan.version === PAIRED_AI_VERSIONS_PLAN
+        ? PAIRED_AI_FORMAL_ROUNDS
+        : AI_VERSION_FORMAL_ROUNDS;
+      if (formal.length !== 1 || formal[0]?.total_trials !== rounds) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `AI 版本流程需要一个包含 ${rounds} 轮的正式任务区块`,
+        });
+      }
+    }
   });
 
 export type ExperimentPlan = z.infer<typeof experimentPlanSchema>;

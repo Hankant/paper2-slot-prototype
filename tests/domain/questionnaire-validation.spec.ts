@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { QUESTIONNAIRE_INSTRUMENT as instrument } from '../../src/domain/questionnaire-instrument-demo.js';
+import { LEGACY_QUESTIONNAIRE_INSTRUMENT as instrument } from '../../src/domain/questionnaire-instrument-demo.js';
 import { validateQuestionnaireSubmission } from '../../src/domain/questionnaire-validation.js';
 import type { QuestionnaireBlockPayload } from '../../src/domain/questionnaire.js';
 

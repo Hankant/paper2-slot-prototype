@@ -1,4 +1,5 @@
-import { createExperimentPlan } from '../src/domain/experiment-plan.js';
+import { createMechanismExperimentPlan as createExperimentPlan } from '../src/domain/experiment-plan.js';
+import { PAIRED_AI_VERSIONS_PLAN, THREE_AI_VERSIONS_PLAN } from '../src/contracts/experiment-plan.js';
 /**
  * Production entry for the collection server (see .agents/architecture.md).
  * Build target: dist-server/main.js on Node 24. No baked-in credentials.
@@ -16,18 +17,13 @@ const STATIC_DIR = process.env.STATIC_DIR ?? 'dist';
 const SECURE_COOKIES = ['1', 'true', 'yes'].includes(
   (process.env.SECURE_COOKIES ?? '').trim().toLowerCase(),
 );
-const HUMAN_AVERAGE_HIT_RATE = Number(process.env.HUMAN_AVERAGE_HIT_RATE ?? '0.55');
+const HUMAN_AVERAGE_HIT_RATE = Number(process.env.HUMAN_AVERAGE_HIT_RATE ?? '0.46');
 const AI_HIT_RATE = Number(process.env.AI_HIT_RATE ?? '0.60');
-const AI_ACCURACY_TIER = process.env.AI_ACCURACY_TIER ?? 'plus_5pp';
 const POINTS_PER_CORRECT = Number(process.env.POINTS_PER_CORRECT ?? '10');
 const REWARD_PER_POINT_CNY =
   process.env.REWARD_PER_POINT_CNY === undefined || process.env.REWARD_PER_POINT_CNY === ''
     ? null
     : Number(process.env.REWARD_PER_POINT_CNY);
-const CONDITION_ID =
-  process.env.CONDITION_ID ??
-  `human-${Math.round(HUMAN_AVERAGE_HIT_RATE * 100)}_ai-${Math.round(AI_HIT_RATE * 100)}`;
-
 function fail(message: string): never {
   console.error(`[collection-server] ${message}`);
   process.exit(1);
@@ -57,6 +53,18 @@ if (
 
 const databasePath = path.resolve(DATA_PATH);
 mkdirSync(path.dirname(databasePath), { recursive: true });
+const experimentPlan = createExperimentPlan(
+  process.env.PRACTICE_ROUNDS === undefined ? undefined : Number(process.env.PRACTICE_ROUNDS),
+  process.env.FORMAL_ROUNDS === undefined ? undefined : Number(process.env.FORMAL_ROUNDS),
+);
+const defaultAiTier = experimentPlan.version === PAIRED_AI_VERSIONS_PLAN
+  ? 'random_two_versions'
+  : experimentPlan.version === THREE_AI_VERSIONS_PLAN
+    ? 'three_versions'
+    : String(Math.round(AI_HIT_RATE * 100));
+const AI_ACCURACY_TIER = process.env.AI_ACCURACY_TIER ?? `ai_${defaultAiTier}`;
+const CONDITION_ID =
+  process.env.CONDITION_ID ?? `human-${Math.round(HUMAN_AVERAGE_HIT_RATE * 100)}_ai-${defaultAiTier}`;
 
 const { server, close } = createCollectionServer({
   databasePath,
@@ -72,10 +80,7 @@ const { server, close } = createCollectionServer({
     points_per_correct: POINTS_PER_CORRECT,
     reward_per_point_cny: REWARD_PER_POINT_CNY,
   },
-  experimentPlan: createExperimentPlan(
-    process.env.PRACTICE_ROUNDS === undefined ? undefined : Number(process.env.PRACTICE_ROUNDS),
-    process.env.FORMAL_ROUNDS === undefined ? undefined : Number(process.env.FORMAL_ROUNDS),
-  ),
+  experimentPlan,
 });
 
 server.listen(PORT, HOST, () => {

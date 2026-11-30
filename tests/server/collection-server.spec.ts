@@ -7,14 +7,15 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { COLLECTION_MATERIAL } from '../../src/domain/collection-materials.js';
 import { randomUUID } from 'node:crypto';
 import { CONTRACT_VERSION, CLIENT_VERSION, type EventEnvelope } from '@contracts';
 import { createCollectionServer } from '../../server/app.js';
 
 const ENTRY_CODE = 'TEST-ENTRY-0001';
 const ADMIN_TOKEN = 'test-admin-token-0123456789abcdef';
-const CONSENT_VERSION = 'collect-consent-2026-09-23-v3';
-const INSTRUCTIONS_VERSION = 'collect-instructions-2026-09-23-v3';
+const CONSENT_VERSION = COLLECTION_MATERIAL.consentVersion;
+const INSTRUCTIONS_VERSION = COLLECTION_MATERIAL.instructionsVersion;
 const TRIAL_ID = 'preview-trial-1';
 const ADVICE_ID = 'preview-advice-1';
 

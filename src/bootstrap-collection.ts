@@ -7,6 +7,7 @@ import {
   type DeviceClass,
 } from '@contracts';
 import { createRemoteAdapter, type RemoteAdapter } from './adapters/http/remote-adapter.js';
+import { createPresenceReporter, type PresenceReporter } from './adapters/http/presence.js';
 import { createScriptedChat } from './adapters/local-chat/scripted-chat.js';
 import { ImmersiveRun } from './experiment/immersive-run.js';
 import { mountImmersive } from './ui/preview-immersive.js';
@@ -25,6 +26,14 @@ function detectDeviceClass(): DeviceClass {
   return /mobi|iphone|android|phone/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
 }
 
+let presence: PresenceReporter | null = null;
+function ensurePresence(): PresenceReporter {
+  if (!presence) {
+    presence = createPresenceReporter(detectDeviceClass(), 'entry', '入场 / 知情同意');
+  }
+  return presence;
+}
+
 async function startCollection(
   adapter: RemoteAdapter,
   entry?: CollectionEntryAcknowledgement,
@@ -41,6 +50,7 @@ async function startCollection(
     snapshot = await adapter.snapshot();
   }
   if (!snapshot && !entry) {
+    ensurePresence().setStage('entry', '入场 / 知情同意');
     showEntry();
     return;
   }
@@ -60,6 +70,9 @@ async function startCollection(
   if (!snapshot) {
     await adapter.sessionService.openSession(credential);
     snapshot = await adapter.snapshot();
+    ensurePresence().setStage('connected', '已进入实验');
+  } else {
+    ensurePresence().ping();
   }
   const plan = snapshot.session.experiment_plan;
   const first = plan?.modules.find((m) => m.kind === 'trials');
@@ -98,6 +111,14 @@ async function startCollection(
   if (run.restored) {
     const exported = await adapter.export();
     run.restoreAudit(exported.presentation_audit);
+    const confirmedTrials = new Set(
+      run.savedEvents().flatMap((event) =>
+        event.event_type === 'feedback_presented' && event.trial_id ? [event.trial_id] : [],
+      ),
+    );
+    for (const feedback of exported.feedbacks) {
+      if (confirmedTrials.has(feedback.trial_id)) run.feedbacks.set(feedback.trial_id, feedback);
+    }
     if (run.stage === 'chat') run.note('chat_represented_after_reload');
   } else
     run.note('entry_completed', {
@@ -109,6 +130,7 @@ async function startCollection(
       footer: '预测研究 · 服务器保存 · 刷新可继续',
       saveStatus: '每轮作答获得服务器回执后才能继续。',
       downloadName: 'paper2-collection-export.json',
+      onStageChange: (stage, label) => ensurePresence().setStage(stage, label),
       exportRemote: async () => {
         await adapter.flushPending();
         return adapter.export();
@@ -117,16 +139,26 @@ async function startCollection(
         await adapter.flushPending();
         await adapter.logout();
         if (timer) clearTimeout(timer);
+        ensurePresence().setStage('entry', '入场 / 知情同意');
       },
     });
     return;
   }
-  if (!run.hasPractice())
+  if (!run.hasPractice()) {
+    ensurePresence().setStage('practice', '试玩练习中');
     await mountPractice(root, run.trial.performance_reference, (payload) =>
       run.submitPractice(payload),
     );
-  if (!run.restored || run.stage === 'prediction') await questionnaire('pre');
+  }
+  if (!run.restored || run.stage === 'prediction') {
+    ensurePresence().setStage('questionnaire', '前测问卷作答中');
+    await questionnaire('pre');
+  }
   if (run.stage === 'feedback') await run.resumeFeedback();
+  ensurePresence().setStage(
+    run.completed ? 'completed' : 'formal',
+    run.completed ? '已完成实验' : '正式任务中',
+  );
   mountImmersive(
     run,
     createScriptedChat((request) => run.authorizeChat(request)),
@@ -158,9 +190,9 @@ function showEntry(): void {
     },
     {
       material: COLLECTION_MATERIAL,
-      badge: '数据收集试点',
-      footerLeft: '预测任务 · 服务器保存试点',
-      footerRight: '研究试运行',
+      badge: '实验数据采集',
+      footerLeft: '预测任务 · 服务器保存',
+      footerRight: '研究参与说明',
       credential: {
         onSubmit: ({ entry_code }) => createRemoteAdapter().validateEntryCode(entry_code),
       },
@@ -170,7 +202,9 @@ function showEntry(): void {
 }
 
 function boot(): void {
+  ensurePresence();
   void startCollection(createRemoteAdapter()).catch((error: unknown) => {
+    ensurePresence().setStage('error', '暂时无法恢复连接');
     const root = document.getElementById('paper2-immersive-root');
     if (!root) return;
     root.innerHTML =

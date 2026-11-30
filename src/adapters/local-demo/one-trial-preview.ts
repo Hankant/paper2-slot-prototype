@@ -1,4 +1,7 @@
-import { QUESTIONNAIRE_INSTRUMENT } from '../../domain/questionnaire-instrument-demo.js';
+import { winnerIndexForDraw } from '../../domain/machine-outcomes.js';
+import { hasScheduledAiVersions, isBettingPlan, PAIRED_AI_VERSIONS_PLAN, requiresAdvice } from '../../contracts/experiment-plan.js';
+import { AI_VERSION_ROUNDS, aiVersionSchedule } from '../../domain/ai-versions.js';
+import { getQuestionnaireInstrument } from '../../domain/questionnaire-instrument-demo.js';
 import { validateQuestionnaireSubmission } from '../../domain/questionnaire-validation.js';
 import {
   experimentPlanSchema,
@@ -40,10 +43,10 @@ const advice: RevealedAdviceBlock = {
   copy: '综合本轮信息，我建议选择机器 B。建议仅供参考，请由你确认最终预测。',
 };
 const DEFAULT_PERFORMANCE_REFERENCE: PerformanceReference = {
-  condition_id: 'human-55_ai-plus5',
-  human_average_hit_rate: 0.55,
+  condition_id: 'human-46_ai-60',
+  human_average_hit_rate: 0.46,
   ai_hit_rate: 0.6,
-  ai_accuracy_tier: 'plus_5pp',
+  ai_accuracy_tier: 'ai_60',
   points_per_correct: 10,
   reward_per_point_cny: null,
 };
@@ -69,21 +72,29 @@ interface TrialMaterial {
   readonly actual_winner: 'A' | 'B' | 'C';
 }
 
-function buildTrialMaterial(
-  blocks: ReadonlyArray<BlockSpec>,
-  rate: number,
-  seed: string,
-): ReadonlyArray<TrialMaterial> {
-  // The collection server supplies a private random seed persisted only in SQLite.
+function materialRandom(seed: string): () => number {
   let state = 2166136261;
   for (const c of seed) state = Math.imul(state ^ c.charCodeAt(0), 16777619);
-  const random = (): number => {
+  if (state === 0) state = 1;
+  return () => {
     state ^= state << 13;
     state ^= state >>> 17;
     state ^= state << 5;
     return (state >>> 0) / 4294967296;
   };
-  if (state === 0) state = 1;
+}
+
+function buildTrialMaterial(
+  blocks: ReadonlyArray<BlockSpec>,
+  rate: number,
+  seed: string,
+  poolFormalTrials: boolean,
+  sharedMachineOdds: boolean,
+  schedule: ReturnType<typeof aiVersionSchedule> | undefined,
+): ReadonlyArray<TrialMaterial> {
+  // Keep the machine draws independent of the new AI schedule.
+  const random = materialRandom(seed);
+  const adviceRandom = schedule ? materialRandom(seed + ':advice') : random;
   const out: TrialMaterial[] = [];
   const ids = ['A', 'B', 'C'] as const;
   function at(index: number) {
@@ -91,17 +102,53 @@ function buildTrialMaterial(
     if (!id) throw new Error('机器索引越界');
     return id;
   }
-  for (const block of blocks) {
-    const hitFlags = Array.from(
-      { length: block.total_trials },
-      (_, i) => i < Math.round(block.total_trials * rate),
-    );
+  const makeHitFlags = (count: number, hits = Math.round(count * rate)): boolean[] => {
+    const hitFlags = Array.from({ length: count }, (_, i) => i < hits);
     for (let i = hitFlags.length - 1; i > 0; i--) {
-      const j = Math.floor(random() * (i + 1));
+      const j = Math.floor(adviceRandom() * (i + 1));
       [hitFlags[i], hitFlags[j]] = [Boolean(hitFlags[j]), Boolean(hitFlags[i])];
     }
+    return hitFlags;
+  };
+  let formalFlags: boolean[] | undefined;
+  let formalOffset = 0;
+  for (const block of blocks) {
+    const practiceDeck: Array<'A' | 'B' | 'C'> = [];
+    if (block.continuous_practice && !sharedMachineOdds) {
+      // Same illustrative 10/6/4 composition as the existing UI prototype;
+      // the shuffled deck stays private in collection mode.
+      while (practiceDeck.length < block.total_trials) {
+        const batch: Array<'A' | 'B' | 'C'> = [
+          ...Array<'A'>(10).fill('A'),
+          ...Array<'B'>(6).fill('B'),
+          ...Array<'C'>(4).fill('C'),
+        ];
+        for (let j = batch.length - 1; j > 0; j--) {
+          const k = Math.floor(random() * (j + 1));
+          const left = batch[j],
+            right = batch[k];
+          if (left && right) [batch[j], batch[k]] = [right, left];
+        }
+        practiceDeck.push(...batch);
+      }
+    }
+    let hitFlags: boolean[];
+    if (schedule && block.block_kind === 'formal') {
+      hitFlags = schedule.flatMap(({ hitCount }) => makeHitFlags(AI_VERSION_ROUNDS, hitCount));
+    } else if (poolFormalTrials && block.block_kind === 'formal') {
+      // Inserting the mid-task questionnaire must not add a rounding error per segment.
+      formalFlags ??= makeHitFlags(
+        blocks.filter((b) => b.block_kind === 'formal').reduce((n, b) => n + b.total_trials, 0),
+      );
+      hitFlags = formalFlags.slice(formalOffset, formalOffset + block.total_trials);
+      formalOffset += block.total_trials;
+    } else hitFlags = makeHitFlags(block.total_trials);
     for (let i = 0; i < block.total_trials; i++) {
-      const winnerIndex = Math.floor(random() * 3);
+      const winnerIndex = sharedMachineOdds
+        ? winnerIndexForDraw(random())
+        : block.continuous_practice
+          ? ids.indexOf(practiceDeck[i] ?? 'A')
+          : Math.floor(random() * 3);
       out.push({
         trial_id: `${block.block_id}-trial-${i}`,
         block_id: block.block_id,
@@ -109,7 +156,7 @@ function buildTrialMaterial(
         trial_index_in_block: i,
         actual_winner: at(winnerIndex),
         advice_target_machine_id: at(
-          hitFlags[i] ? winnerIndex : (winnerIndex + 1 + Math.floor(random() * 2)) % 3,
+          hitFlags[i] ? winnerIndex : (winnerIndex + 1 + Math.floor(adviceRandom() * 2)) % 3,
         ),
       });
     }
@@ -185,11 +232,19 @@ export function createOneTrialPreview(
       : undefined;
   const multiBlock = plan !== undefined;
   const blocks = plan?.modules.flatMap((m) => (m.kind === 'trials' ? [m.block] : [])) ?? [];
+  const privateSeed = options.privateSeed ?? 'preview-only-v2';
+  const schedule = hasScheduledAiVersions(plan?.version)
+    ? aiVersionSchedule(privateSeed, plan?.version === PAIRED_AI_VERSIONS_PLAN)
+    : undefined;
   const trialMaterial = multiBlock
     ? buildTrialMaterial(
         blocks,
         performanceReference.ai_hit_rate,
-        options.privateSeed ?? 'preview-only-v2',
+        schedule ? (privateSeed.split(':', 1)[0] ?? privateSeed) : privateSeed,
+        plan?.version === 'flow-mechanism-2026-11-18-v2' ||
+          plan?.version === 'flow-mechanism-continuous-2026-11-19-v3',
+        isBettingPlan(plan?.version),
+        schedule,
       )
     : [];
   const trialById = new Map<string, TrialMaterial>(trialMaterial.map((t) => [t.trial_id, t]));
@@ -305,13 +360,27 @@ export function createOneTrialPreview(
   function getTrialSequenceNo(trialId: string): number {
     return events.filter((e) => e.trial_id === trialId).length;
   }
+  function continuousPractice(trialId: string): boolean {
+    const material = trialById.get(trialId);
+    return blocks.some(
+      (b) => b.block_id === material?.block_id && b.block_kind === 'test' && b.continuous_practice,
+    );
+  }
+  function requiredFor(trialId: string): ExperimentEventType[] {
+    return continuousPractice(trialId)
+      ? ['prediction_submitted', 'final_prediction_submitted']
+      : required.filter((type) => !(selfWithoutAdvice(trialId) && type === 'advice_revealed'));
+  }
   function checkEvent(event: EventEnvelope): void {
     if (completed) fail('会话已结束', 'INVALID_EVENT');
     if (
       event.event_type === 'questionnaire_block_submitted' &&
       session.questionnaire_validation_version === '1.0.0'
     )
-      validateQuestionnaireSubmission(QUESTIONNAIRE_INSTRUMENT, event.payload);
+      validateQuestionnaireSubmission(
+        getQuestionnaireInstrument(event.payload.instrument_version),
+        event.payload,
+      );
     if (event.sequence_no !== events.length) fail('事件顺序或序号错误');
     if (multiBlock && plan) {
       const next = plan.modules.find((m) =>
@@ -372,23 +441,31 @@ export function createOneTrialPreview(
             )
               fail('环节介绍与配置不一致');
           } else if (event.event_type === 'block_completed') {
+            const optional = isBettingPlan(plan?.version) && block.continuous_practice;
+            const completed = ids.filter((id) =>
+              events.some((e) => e.trial_id === id && e.event_type === 'feedback_presented'),
+            );
+            const started = ids.filter((id) =>
+              events.some((e) => e.trial_id === id && e.event_type === 'prediction_submitted'),
+            );
             if (
               !intro ||
               event.payload.block_id !== block.block_id ||
               event.payload.block_kind !== block.block_kind ||
               event.payload.block_index !== block.block_index ||
-              !ids.every((id) =>
-                events.some((e) => e.trial_id === id && e.event_type === 'feedback_presented'),
-              )
+              (optional ? started.length !== completed.length : completed.length !== ids.length)
             )
               fail('环节尚未完成');
-            const correct = ids.filter((id) => feedbackByTrial.get(id)?.final_correct).length;
+            const correct = completed.filter((id) => feedbackByTrial.get(id)?.final_correct).length;
             if (
-              event.payload.trials_completed !== ids.length ||
+              event.payload.trials_completed !== completed.length ||
               event.payload.correct_count !== correct ||
               event.payload.total_points_earned !==
                 correct * performanceReference.points_per_correct ||
-              !event.payload.had_source_choice ||
+              event.payload.had_source_choice !==
+                events.some(
+                  (e) => e.event_type === 'source_selected' && ids.includes(e.trial_id ?? ''),
+                ) ||
               event.payload.score_excluded_from_formal !== block.scores_excluded_from_formal
             )
               fail('环节统计与服务端不一致');
@@ -399,9 +476,7 @@ export function createOneTrialPreview(
                 !events.some((e) => e.trial_id === id && e.event_type === 'feedback_presented'),
             );
             if (!intro || !tid || tid !== active) fail('试次未开放或上一轮尚未完成');
-            const expected = [...required, 'feedback_presented'].filter(
-              (type) => !(selfWithoutAdvice(tid) && type === 'advice_revealed'),
-            );
+            const expected = [...requiredFor(tid), 'feedback_presented'];
             if (expected[getTrialSequenceNo(tid)] !== event.event_type) fail('试次内事件顺序错误');
             if (
               event.event_type === 'advice_revealed' &&
@@ -456,7 +531,9 @@ export function createOneTrialPreview(
           : event.event_type === 'questionnaire_block_submitted'
             ? event.payload.position === 'pre'
               ? 'profile'
-              : 'finalizing'
+              : event.payload.position === 'mid'
+                ? 'main'
+                : 'finalizing'
             : event.event_type === 'session_completion_requested' && multiBlock
               ? 'finalizing'
               : event.event_type === 'block_intro_presented'
@@ -530,6 +607,15 @@ export function createOneTrialPreview(
       ) {
         fail('机器与屏幕位置不匹配', 'INVALID_EVENT');
       }
+    }
+    if (
+      requiresAdvice(plan?.version) &&
+      event.event_type === 'source_selected' &&
+      event.payload.source !== 'ai' &&
+      event.trial_id &&
+      trialById.get(event.trial_id)?.block_kind === 'formal'
+    ) {
+      fail('请先查看本轮 AI 建议，再提交最终选择', 'INVALID_EVENT');
     }
     if (event.event_type === 'source_selected' && !['human', 'ai'].includes(event.payload.source)) {
       fail('此预览仅支持自己或 AI', 'INVALID_EVENT');
@@ -608,6 +694,10 @@ export function createOneTrialPreview(
         const trialAdvice = multiBlock ? adviceFor(trialId) : advice;
         const trialHistory = [0.7, 0.2, 0.1, 0.45, 0.3, 0.25, 0.5, 0.15, 0.35, 0.4, 0.4, 0.2];
         const material = multiBlock ? trialById.get(trialId) : undefined;
+        const aiVersion =
+          material?.block_kind === 'formal'
+            ? schedule?.[Math.floor(material.trial_index_in_block / AI_VERSION_ROUNDS)]?.version
+            : undefined;
         const totalTrials = material
           ? (blocks.find((b) => b.block_id === material.block_id)?.total_trials ?? 1)
           : 1;
@@ -637,13 +727,19 @@ export function createOneTrialPreview(
           })),
           advice_timing: 'after_choice',
           material_version: '0.3.0',
-          performance_reference: { ...performanceReference },
+          performance_reference: {
+            ...performanceReference,
+            ...(aiVersion
+              ? { ai_hit_rate: aiVersion.percent / 100, ai_accuracy_tier: aiVersion.id }
+              : {}),
+          },
           advice: adviceAlreadyRevealed
             ? { ...trialAdvice }
             : { advice_id: trialAdvice.advice_id, revealed: false },
         };
       },
       async loadAdvice(input, trialId) {
+        if (continuousPractice(trialId)) fail('连续试玩不提供AI建议');
         checkTrial(input, trialId);
         if (multiBlock) {
           // Per-trial source_selected check.
@@ -695,9 +791,7 @@ export function createOneTrialPreview(
             points_awarded:
               final.payload.machine_id === winner ? performanceReference.points_per_correct : 0,
             scoring_version: '0.3.1',
-            required_event_types: required.filter(
-              (type) => !(selfWithoutAdvice(trialId) && type === 'advice_revealed'),
-            ),
+            required_event_types: requiredFor(trialId),
           };
           feedbackByTrial.set(trialId, built);
           feedbackLoadedTrials.add(trialId);

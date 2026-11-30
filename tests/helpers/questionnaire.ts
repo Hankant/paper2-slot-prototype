@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test';
 const ANSWERS: Record<string, string> = {
   COMP_TARGET: 'next_winner',
   COMP_INITIAL_LOCK: 'cannot_change',
+  COMP_FINAL_MACHINE: 'machine_c',
   COMP_ADVICE_FALLIBLE: 'not_guaranteed',
   COMP_FINAL_CHOICE: 'free_choice',
   POST_MC_DISCLOSURE: 'no',
@@ -15,7 +16,7 @@ export async function completeQuestionnaireBlock(page: Page, blockId: string): P
   for (const slider of await block.locator('input[type="range"]').all()) {
     await slider.evaluate((element) => {
       const input = element as HTMLInputElement;
-      input.value = '60';
+      input.value = String(Math.min(Number(input.max), 60));
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
@@ -38,11 +39,31 @@ export async function completeQuestionnaireBlock(page: Page, blockId: string): P
 }
 
 export async function completePreQuestionnaires(page: Page): Promise<void> {
-  await completeQuestionnaireBlock(page, 'pre-prior-beliefs');
+  await expect(
+    page
+      .locator('[data-block-id="pre-prior-beliefs"], [data-block-id="pre-comprehension"]')
+      .first(),
+  ).toBeVisible();
+  if (await page.locator('[data-block-id="pre-prior-beliefs"]').count())
+    await completeQuestionnaireBlock(page, 'pre-prior-beliefs');
   await completeQuestionnaireBlock(page, 'pre-comprehension');
 }
 
 export async function completePostQuestionnaires(page: Page): Promise<void> {
+  await expect(
+    page.locator(
+      '[data-block-id="mid-performance-beliefs"], [data-block-id="post-reliance-v2"], [data-block-id="post-performance-beliefs"]',
+    ),
+  ).toBeVisible();
+  if (await page.locator('[data-block-id="mid-performance-beliefs"]').count()) {
+    await completeMidQuestionnaires(page);
+    await expect(page.locator('[data-block-id="post-reliance-v2"]')).toBeVisible();
+  }
+  if ((await page.locator('[data-block-id="post-reliance-v2"]').count()) > 0) {
+    for (const id of ['post-reliance-v2', 'post-checks-v2', 'post-experience-v2'])
+      await completeQuestionnaireBlock(page, id);
+    return;
+  }
   for (const id of [
     'post-performance-beliefs',
     'post-trust',
@@ -50,4 +71,18 @@ export async function completePostQuestionnaires(page: Page): Promise<void> {
     'post-experience',
   ])
     await completeQuestionnaireBlock(page, id);
+}
+
+export async function completePersonality(page: Page): Promise<void> {
+  await completeQuestionnaireBlock(page, 'pre-mps');
+}
+
+export async function completeMidQuestionnaires(page: Page): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    const block = page.locator('.questionnaire-overlay');
+    await expect(block).toBeVisible();
+    const id = await block.getAttribute('data-block-id');
+    if (!id?.startsWith('mid-')) throw new Error('Expected mid-task questionnaire');
+    await completeQuestionnaireBlock(page, id);
+  }
 }

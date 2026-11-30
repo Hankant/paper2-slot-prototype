@@ -41,6 +41,26 @@ body {
   letter-spacing: 2px;
   margin-left: 12px;
 }
+.room-brand {
+  color: #214d40;
+  font:
+    bold italic 38px Georgia,
+    serif;
+}
+.room-brand span {
+  margin-left: 12px;
+  font:
+    600 11px Arial,
+    sans-serif;
+  letter-spacing: 2px;
+}
+.practice-room .room-footer {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.practice-room .practice-error {
+  color: #9f3227;
+}
 .room-badge {
   padding: 8px 13px;
   border: 1px solid #c4ac76;
@@ -420,4 +440,158 @@ body {
   color: #59451e;
   border: 1px solid #bea366;
   font-weight: 600;
+}
+.practice-shared .practice-reel-window {
+  width: 100%;
+  min-width: 0;
+  height: clamp(38px, 11vw, 128px);
+  display: block;
+}
+.practice-shared .practice-reel-cell {
+  width: 100%;
+}
+.practice-shared .practice-reel-window svg {
+  width: 88%;
+  height: 88%;
+  max-height: none;
+}
+.practice-guide-replay,
+.practice-guide-return,
+.practice-guide-back {
+  border: 0;
+  background: transparent;
+  color: #33584b;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.practice-guide {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+.practice-guide::backdrop {
+  background: transparent;
+}
+.practice-room:has(+ .practice-guide[open][data-demo-pull]) [data-machine='A'] .machine-lever {
+  visibility: hidden;
+}
+.practice-guide .practice-guide-lever {
+  right: auto;
+}
+.practice-guide .practice-guide-lever[hidden] {
+  display: none;
+}
+.practice-guide-focus {
+  position: absolute;
+  border: 2px solid #f3d58c;
+  border-radius: 12px;
+  box-shadow: 0 0 0 150vmax #111d18b8;
+  pointer-events: none;
+}
+.practice-guide-bubble {
+  position: absolute;
+  width: min(320px, calc(100vw - 24px));
+  padding: 12px;
+  background: #fff9e9;
+  border: 1px solid #d3b576;
+  border-radius: 12px;
+  box-shadow: 0 10px 28px #171d1755;
+}
+.practice-guide-next {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  color: #203d34;
+  text-align: left;
+  line-height: 1.55;
+  cursor: pointer;
+}
+.practice-guide-step {
+  font-size: 12px;
+  color: #58695c;
+}
+.practice-guide-next strong {
+  font-size: 18px;
+}
+.practice-guide-action {
+  font-weight: 700;
+}
+.practice-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.practice-guide-return,
+.practice-guide-back {
+  margin: 4px 6px 0;
+  min-height: 40px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+.practice-guide-back:disabled {
+  opacity: 0.5;
+  cursor: default;
+  text-decoration: none;
+}
+.practice-control-preview {
+  margin: 18px 0;
+}
+.practice-control-preview h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+.practice-control-preview p {
+  margin: 4px 0;
+  color: #4d6258;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.practice-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.practice-preview-grid > div {
+  padding: 14px;
+  min-width: 0;
+  border: 1px solid #d7d9c8;
+  border-radius: 9px;
+  background: #f9f8f0;
+}
+.practice-preview-grid h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+.practice-confidence-preview input {
+  width: 100%;
+}
+.practice-confidence-endpoints {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.practice-ai-advice-preview button {
+  padding: 5px 10px;
+  border: 1px solid #aeb9ad;
+  border-radius: 5px;
+  background: #e9ece4;
+  color: #4d6258;
+}
+@media (max-width: 640px) {
+  .practice-preview-grid {
+    grid-template-columns: 1fr;
+  }
 }

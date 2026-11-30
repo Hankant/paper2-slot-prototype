@@ -1,7 +1,7 @@
 /** Draft copy for the local preview only; replace with approved study copy before recruitment. */
 export const ENTRY_MATERIAL = {
-  consentVersion: 'preview-consent-2026-09-23-v3',
-  instructionsVersion: 'preview-instructions-2026-09-23-v3',
+  consentVersion: 'preview-consent-2026-11-30-v7',
+  instructionsVersion: 'preview-instructions-2026-11-30-v4',
   title: '预测任务参与知情同意书',
   status: '演示草稿 · 非正式招募',
   sections: [
@@ -27,29 +27,12 @@ export const ENTRY_MATERIAL = {
     },
     {
       title: 'AI 助手',
-      text: '任务过程中可查看 AI 助手给出的本轮建议。建议会以对话方式逐步显示；你可以保留自己的判断，也可以据此调整最终预测。',
+      text: '任务过程中可查看 AI 助手给出的本轮建议。建议会在当前页面的助手弹窗中显示；你可以保留自己的判断，也可以据此调整最终预测。',
     },
   ],
   pending:
     '正式参与资格、预计时长、报酬、研究负责人及联系方式、伦理审批信息、数据保存期限与撤回办法尚待确认。正式招募前须替换为研究团队确认的完整文本。',
-  checks: [
-    '我已阅读上述说明，理解参与自愿，可以停止体验。',
-    '我理解任务包含 AI 助手建议、积分记录与结果反馈，并自愿继续参与。',
-  ],
-  steps: [
-    {
-      title: '先独立预测',
-      text: '试玩帮助你熟悉“近期开奖占比”、来源命中率和积分规则。正式任务中选择你预测会中奖的机器，并估计自己本轮预测正确的概率（0%—100%）。',
-    },
-    {
-      title: '选择参考来源',
-      text: '选择依据自己判断，或参考 AI 建议。选择 AI 后，在对话中发送“本轮预测”，读完建议后返回。你可以保留原判断，也可以改变最终答案。',
-    },
-    {
-      title: '确认并开奖',
-      text: '重新选择并锁定最终预测，再点击拉杆开奖。本演示每轮只有一台机器中奖，最终预测与实际中奖机器相同获得页面显示的积分，否则为 0。',
-    },
-  ],
+  checks: [],
 } as const;
 
 export interface EntryAcknowledgement {

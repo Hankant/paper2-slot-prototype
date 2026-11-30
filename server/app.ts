@@ -1,9 +1,17 @@
 import { adminConfigSchema, type AdminConfig } from '../src/domain/admin-config.js';
-import { createExperimentPlan } from '../src/domain/experiment-plan.js';
-import { QUESTIONNAIRE_INSTRUMENT } from '../src/domain/questionnaire-instrument-demo.js';
+import {
+  createMechanismExperimentPlan as createExperimentPlan,
+  randomizeMechanismOrder,
+} from '../src/domain/experiment-plan.js';
+import { QUESTIONNAIRE_INSTRUMENTS } from '../src/domain/questionnaire-instrument-demo.js';
 import { rewardCode } from '../src/domain/reward-code.js';
+import { AI_VERSION_ORDER_COUNT, AI_VERSION_ROUNDS, aiVersionPair, aiVersionSchedule } from '../src/domain/ai-versions.js';
 import {
   experimentPlanSchema,
+  hasScheduledAiVersions,
+  usesDirectGuide,
+  PAIRED_AI_VERSIONS_PLAN,
+  THREE_AI_VERSIONS_PLAN,
   trialIds,
   type ExperimentPlan,
 } from '../src/contracts/experiment-plan.js';
@@ -21,7 +29,7 @@ import {
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, randomUUID, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFile, stat, realpath } from 'node:fs/promises';
-import { COLLECTION_MATERIAL } from '../src/domain/collection-materials.js';
+import { COLLECTION_MATERIAL, PREVIOUS_COLLECTION_CONSENT_VERSIONS, PREVIOUS_COLLECTION_INSTRUCTIONS_VERSION } from '../src/domain/collection-materials.js';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 // Vite 5 / vitest 1.6 cannot resolve node:sqlite at transform time: Node 24
@@ -58,6 +66,7 @@ export interface CollectionServerOptions {
   performanceReference?: PerformanceReference;
   practiceRequired?: boolean;
   experimentPlan?: ExperimentPlan;
+  presenceTimeoutMs?: number;
 }
 
 export interface CollectionServer {
@@ -76,6 +85,7 @@ interface SessionRow {
   feedback_loaded: number;
   created_at: string;
   private_seed: string;
+  closed_at: string | null;
 }
 
 interface EntryAck {
@@ -98,15 +108,110 @@ interface LiveSession {
   session: Session;
 }
 
+type DeviceStage =
+  | 'entry'
+  | 'practice'
+  | 'questionnaire'
+  | 'formal'
+  | 'completed'
+  | 'error'
+  | 'connected';
+
+type DeviceClassName = 'desktop' | 'mobile' | 'tablet' | 'unknown';
+type ParticipationModeName = 'on_site' | 'remote' | 'unknown';
+
+interface DeviceTabState {
+  stage: DeviceStage;
+  stage_label: string;
+  last_seen_ms: number;
+}
+
+interface DeviceRecord {
+  device_id: string;
+  ip: string;
+  device_class: DeviceClassName;
+  user_agent_summary: string;
+  participation_mode: ParticipationModeName | null;
+  session_id: string | null;
+  stage: DeviceStage;
+  stage_label: string;
+  first_seen_ms: number;
+  last_seen_ms: number;
+  explicitly_left: boolean;
+  tabs: Map<string, DeviceTabState>;
+}
+
+const VALID_DEVICE_STAGES = new Set<DeviceStage>([
+  'entry',
+  'practice',
+  'questionnaire',
+  'formal',
+  'completed',
+  'error',
+  'connected',
+]);
+
+const DEFAULT_STAGE_LABELS: Record<DeviceStage, string> = {
+  entry: '入场 / 知情同意',
+  practice: '试玩练习中',
+  questionnaire: '问卷作答中',
+  formal: '正式任务中',
+  completed: '已完成实验',
+  error: '连接异常',
+  connected: '已接入服务器',
+};
+
 const COOKIE_NAME = 'collect_session';
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_EVENTS_PER_BATCH = 200;
 const MAX_AUDIT_PER_BATCH = 500;
 const MAX_AUDIT_RECORD_BYTES = 32 * 1024;
+const DEFAULT_PRESENCE_TIMEOUT_MS = 30_000;
+const DEVICE_RETENTION_MS = 24 * 60 * 60 * 1000;
+const MAX_TRACKED_DEVICES = 2_000;
+const PRESENCE_REQUESTS_PER_MINUTE = 1_200;
 // Campus NAT and the deployed reverse proxy can share one socket address.
 // Allow a 50-person admission burst plus retry headroom; keep a bounded limit.
 // Do not trust arbitrary X-Forwarded-For headers to bypass this protection.
 const SESSION_CREATIONS_PER_MINUTE = 120;
+
+function normalizeIp(raw: string | undefined): string {
+  if (!raw) return 'unknown';
+  if (raw.startsWith('::ffff:')) return raw.slice(7);
+  if (raw === '::1') return '127.0.0.1';
+  return raw;
+}
+
+function inferDeviceClassFromUa(ua: string | undefined): DeviceClassName {
+  if (!ua) return 'unknown';
+  if (/ipad|tablet|kindle|playbook/i.test(ua)) return 'tablet';
+  if (/mobi|iphone|android|phone/i.test(ua)) return 'mobile';
+  if (/windows|macintosh|linux|x11|cros/i.test(ua)) return 'desktop';
+  return 'unknown';
+}
+
+function summarizeUserAgent(ua: string | undefined): string {
+  if (!ua) return '未知客户端';
+  let os = '';
+  if (/iphone|ipad|ipod/i.test(ua)) os = 'iOS';
+  else if (/android/i.test(ua)) os = 'Android';
+  else if (/windows/i.test(ua)) os = 'Windows';
+  else if (/mac os x|macintosh/i.test(ua)) os = 'macOS';
+  else if (/linux/i.test(ua)) os = 'Linux';
+
+  let browser = '';
+  if (/micromessenger/i.test(ua)) browser = '微信';
+  else if (/qq\//i.test(ua)) browser = 'QQ';
+  else if (/edg\//i.test(ua)) browser = 'Edge';
+  else if (/firefox\//i.test(ua)) browser = 'Firefox';
+  else if (/chrome\/|crios\//i.test(ua)) browser = 'Chrome';
+  else if (/safari\//i.test(ua)) browser = 'Safari';
+
+  if (os && browser) return `${os} · ${browser}`;
+  if (os) return os;
+  if (browser) return browser;
+  return '客户端连接';
+}
 
 /** Compare JSON content independent of object key insertion order. */
 function canonical(value: unknown): string {
@@ -164,10 +269,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
   }
   const secureCookies = options.secureCookies === true;
   const performanceReference: PerformanceReference = options.performanceReference ?? {
-    condition_id: 'human-55_ai-plus5',
-    human_average_hit_rate: 0.55,
+    condition_id: 'human-46_ai-60',
+    human_average_hit_rate: 0.46,
     ai_hit_rate: 0.6,
-    ai_accuracy_tier: 'plus_5pp',
+    ai_accuracy_tier: 'ai_60',
     points_per_correct: 10,
     reward_per_point_cny: null,
   };
@@ -176,6 +281,149 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     : undefined;
   const practiceRequired = options.practiceRequired === true;
   const staticRoot = options.staticDir ? path.resolve(options.staticDir) : null;
+  const serverStartedAt = Date.now();
+  const presenceTimeoutMs =
+    typeof options.presenceTimeoutMs === 'number' && options.presenceTimeoutMs >= 100
+      ? options.presenceTimeoutMs
+      : DEFAULT_PRESENCE_TIMEOUT_MS;
+  const devices = new Map<string, DeviceRecord>();
+  const sessionToDeviceId = new Map<string, string>();
+
+  function pruneDevices(now: number): void {
+    for (const [id, record] of devices) {
+      for (const [tabId, tab] of record.tabs) {
+        if (now - tab.last_seen_ms > presenceTimeoutMs) record.tabs.delete(tabId);
+      }
+      if (now - record.last_seen_ms > DEVICE_RETENTION_MS) {
+        devices.delete(id);
+        if (record.session_id && sessionToDeviceId.get(record.session_id) === id) {
+          sessionToDeviceId.delete(record.session_id);
+        }
+      }
+    }
+    if (devices.size > MAX_TRACKED_DEVICES) {
+      const oldest = [...devices.values()].sort((a, b) => a.last_seen_ms - b.last_seen_ms);
+      for (const stale of oldest.slice(0, devices.size - MAX_TRACKED_DEVICES)) {
+        devices.delete(stale.device_id);
+        if (stale.session_id && sessionToDeviceId.get(stale.session_id) === stale.device_id) {
+          sessionToDeviceId.delete(stale.session_id);
+        }
+      }
+    }
+  }
+
+  function isDeviceOnline(record: DeviceRecord, now: number): boolean {
+    return !record.explicitly_left && now - record.last_seen_ms <= presenceTimeoutMs;
+  }
+
+  function upsertDevice(params: {
+    deviceId: string;
+    req: IncomingMessage;
+    deviceClass?: DeviceClassName;
+    participationMode?: ParticipationModeName | null;
+    sessionId?: string | null;
+    stage?: DeviceStage;
+    stageLabel?: string;
+    tabId?: string;
+    leaving?: boolean;
+  }): DeviceRecord {
+    const now = Date.now();
+    pruneDevices(now);
+    const ip = normalizeIp(params.req.socket.remoteAddress);
+    const ua = typeof params.req.headers['user-agent'] === 'string' ? params.req.headers['user-agent'] : undefined;
+    const uaSummary = summarizeUserAgent(ua);
+    const fallbackClass = inferDeviceClassFromUa(ua);
+
+    // If this session was previously tracked under a synthetic key, migrate it.
+    if (params.sessionId && !params.deviceId.startsWith('session:')) {
+      const syntheticKey = `session:${params.sessionId}`;
+      const synthetic = devices.get(syntheticKey);
+      if (synthetic) {
+        devices.delete(syntheticKey);
+        if (!devices.has(params.deviceId)) {
+          synthetic.device_id = params.deviceId;
+          devices.set(params.deviceId, synthetic);
+        }
+      }
+    }
+
+    const existing = devices.get(params.deviceId);
+    const stage: DeviceStage = params.stage ?? existing?.stage ?? 'connected';
+    const stageLabel =
+      (params.stageLabel && params.stageLabel.trim().slice(0, 60)) ||
+      existing?.stage_label ||
+      DEFAULT_STAGE_LABELS[stage];
+    const record: DeviceRecord = existing ?? {
+      device_id: params.deviceId,
+      ip,
+      device_class: params.deviceClass ?? fallbackClass,
+      user_agent_summary: uaSummary,
+      participation_mode: params.participationMode ?? null,
+      session_id: params.sessionId ?? null,
+      stage,
+      stage_label: stageLabel,
+      first_seen_ms: now,
+      last_seen_ms: now,
+      explicitly_left: false,
+      tabs: new Map<string, DeviceTabState>(),
+    };
+
+    record.ip = ip;
+    if (ua) record.user_agent_summary = uaSummary;
+    if (params.deviceClass && params.deviceClass !== 'unknown') {
+      record.device_class = params.deviceClass;
+    } else if (record.device_class === 'unknown' && fallbackClass !== 'unknown') {
+      record.device_class = fallbackClass;
+    }
+    if (params.participationMode) record.participation_mode = params.participationMode;
+    if (params.sessionId) {
+      record.session_id = params.sessionId;
+      sessionToDeviceId.set(params.sessionId, params.deviceId);
+    }
+
+    const tabId = params.tabId ?? 'default';
+    if (params.leaving) {
+      record.tabs.delete(tabId);
+      if (record.tabs.size === 0) {
+        record.explicitly_left = true;
+      }
+    } else {
+      record.last_seen_ms = now;
+      record.explicitly_left = false;
+      record.stage = stage;
+      record.stage_label = stageLabel;
+      record.tabs.set(tabId, { stage, stage_label: stageLabel, last_seen_ms: now });
+    }
+
+    devices.set(params.deviceId, record);
+    return record;
+  }
+
+  function touchSessionActivity(
+    req: IncomingMessage,
+    row: SessionRow,
+    stage?: DeviceStage,
+    stageLabel?: string,
+  ): void {
+    const session = JSON.parse(row.session_json) as Session;
+    const mappedId = sessionToDeviceId.get(row.session_id) ?? `session:${row.session_id}`;
+    const existing = devices.get(mappedId);
+    const resolvedStage: DeviceStage =
+      row.completed === 1 ? 'completed' : stage ?? existing?.stage ?? 'connected';
+    const resolvedLabel =
+      row.completed === 1
+        ? DEFAULT_STAGE_LABELS.completed
+        : stageLabel ?? (stage ? DEFAULT_STAGE_LABELS[stage] : existing?.stage_label);
+    upsertDevice({
+      deviceId: mappedId,
+      req,
+      deviceClass: session.metadata.device_class,
+      participationMode: session.metadata.participation_mode,
+      sessionId: row.session_id,
+      stage: resolvedStage,
+      stageLabel: resolvedLabel,
+    });
+  }
 
   const db = new DatabaseSync(options.databasePath);
   db.exec(`
@@ -223,11 +471,19 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     );
     CREATE INDEX IF NOT EXISTS idx_events_seq ON events(session_id, sequence_no);
     CREATE INDEX IF NOT EXISTS idx_audit_session ON audit(session_id);
+    CREATE TABLE IF NOT EXISTS ai_version_exposure_counts (
+      configuration_revision INTEGER NOT NULL,
+      version_id TEXT NOT NULL,
+      exposure_count INTEGER NOT NULL,
+      PRIMARY KEY (configuration_revision, version_id)
+    );
   `);
 
   const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[];
   if (!sessionColumns.some((c) => c.name === 'private_seed'))
     db.exec("ALTER TABLE sessions ADD COLUMN private_seed TEXT NOT NULL DEFAULT ''");
+  if (!sessionColumns.some((c) => c.name === 'closed_at'))
+    db.exec('ALTER TABLE sessions ADD COLUMN closed_at TEXT');
   const stmtAccess = db.prepare('SELECT * FROM trial_access WHERE session_id = ?');
   const stmtAdviceAccess = db.prepare(
     'INSERT INTO trial_access(session_id,trial_id,advice_loaded) VALUES(?,?,1) ON CONFLICT(session_id,trial_id) DO UPDATE SET advice_loaded=1',
@@ -238,9 +494,19 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
   const stmtFindByToken = db.prepare('SELECT * FROM sessions WHERE token_hash = ?');
   const stmtFindById = db.prepare('SELECT * FROM sessions WHERE session_id = ?');
   const stmtInsertSession = db.prepare(
-    'INSERT INTO sessions (session_id, session_json, entry_json, consent_version, token_hash, created_at, private_seed) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO sessions (session_id, session_json, entry_json, consent_version, token_hash, created_at, private_seed)
+     VALUES (?, ?, ?, ?, ?, ?, ? || CASE WHEN ? = 1 THEN ':' || (
+       SELECT COUNT(*) FROM sessions WHERE json_extract(session_json, '$.configuration_revision') = ?
+     ) ELSE '' END)`,
   );
   const stmtListSessions = db.prepare('SELECT * FROM sessions ORDER BY created_at ASC');
+  const stmtNextAiExposure = db.prepare(
+    `INSERT INTO ai_version_exposure_counts (configuration_revision, version_id, exposure_count)
+     VALUES (?, ?, 1)
+     ON CONFLICT(configuration_revision, version_id)
+     DO UPDATE SET exposure_count = exposure_count + 1
+     RETURNING exposure_count - 1 AS slot`,
+  );
   const stmtInsertEvent = db.prepare(
     'INSERT INTO events (session_id, event_id, sequence_no, body) VALUES (?, ?, ?, ?)',
   );
@@ -291,15 +557,26 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         plan: createExperimentPlan(),
         conditions: [performanceReference],
       },
-      questionnaire_blocks: QUESTIONNAIRE_INSTRUMENT.blocks.map((b) => ({
-        id: b.id,
-        title: b.title,
-        position: b.position,
-        instrument_version: QUESTIONNAIRE_INSTRUMENT.version,
-      })),
+      questionnaire_blocks: QUESTIONNAIRE_INSTRUMENTS.flatMap((instrument) =>
+        instrument.blocks.map((b) => ({
+          id: b.id,
+          title: b.title,
+          position: b.position,
+          instrument_version: instrument.version,
+        })),
+      ),
     };
   }
-  function adminSessions() {
+  function adminSessions(now = Date.now()) {
+    pruneDevices(now);
+    const deviceBySession = new Map<string, DeviceRecord>();
+    for (const record of devices.values()) {
+      if (!record.session_id) continue;
+      const prev = deviceBySession.get(record.session_id);
+      if (!prev || record.last_seen_ms > prev.last_seen_ms) {
+        deviceBySession.set(record.session_id, record);
+      }
+    }
     return (stmtListSessions.all() as unknown as SessionRow[]).map((row) => {
       const session = JSON.parse(row.session_json) as Session;
       const events = (stmtListEvents.all(row.session_id) as { body: string }[]).map(
@@ -314,14 +591,25 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       );
       const modules = session.experiment_plan?.modules ?? [];
       const blocks = modules.flatMap((m) => (m.kind === 'trials' ? [m.block] : []));
-      const formalIds = new Set(
-        blocks.filter((b) => !b.scores_excluded_from_formal).flatMap(trialIds),
-      );
+      const formalBlocks = blocks.filter((b) => !b.scores_excluded_from_formal);
+      const formalIds = new Set(formalBlocks.flatMap(trialIds));
       const formalPoints = results
         .filter((f) => !session.experiment_plan || formalIds.has(f.trial_id))
         .reduce((n, f) => n + f.points_awarded, 0);
       const rate = session.condition_assignment?.reward_per_point_cny ?? null;
-      const finished = events.filter((e) => e.event_type === 'feedback_presented').length;
+      const finishedEvents = events.filter((e) => e.event_type === 'feedback_presented');
+      const finished = finishedEvents.length;
+      const formalFinished = session.experiment_plan
+        ? finishedEvents.filter((e) => e.trial_id && formalIds.has(e.trial_id)).length
+        : finished;
+      const formalTotal = session.experiment_plan
+        ? formalBlocks.reduce((n, b) => n + b.total_trials, 0)
+        : 1;
+      const guideOnly = usesDirectGuide(session.experiment_plan?.version);
+      const requiredFinished = guideOnly ? formalFinished : finished;
+      const requiredTotal = guideOnly
+        ? formalTotal
+        : blocks.length ? blocks.reduce((n, b) => n + b.total_trials, 0) : 1;
       const questionnaires = events.filter((e) => e.event_type === 'questionnaire_block_submitted');
       const errors = questionnaires.reduce(
         (n, e) =>
@@ -335,15 +623,22 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         .prepare('SELECT MAX(at_ms) AS last FROM receipts WHERE session_id=?')
         .get(row.session_id) as { last: number | null };
       const updated = last.last === null ? row.created_at : new Date(last.last).toISOString();
+      const linkedDevice = deviceBySession.get(row.session_id);
+      const online = !row.closed_at && linkedDevice ? isDeviceOnline(linkedDevice, now) : false;
+      const lastSeenMs = Math.max(
+        Date.parse(updated) || 0,
+        linkedDevice?.last_seen_ms ?? 0,
+      );
+      const lastSeenAt = lastSeenMs > 0 ? new Date(lastSeenMs).toISOString() : updated;
       const issues: string[] = [];
       if (session.contract_version !== CONTRACT_VERSION) issues.push('旧版会话');
       if (errors) issues.push('理解检验曾答错');
-      if (!row.completed && Date.now() - Date.parse(updated) > 15 * 60 * 1000)
+      if (!row.completed && !row.closed_at && now - lastSeenMs > 15 * 60 * 1000)
         issues.push('超过15分钟未更新');
       if (
         row.completed &&
         blocks.length &&
-        finished !== blocks.reduce((n, b) => n + b.total_trials, 0)
+        requiredFinished !== requiredTotal
       )
         issues.push('轮次记录不完整');
       const completedModules = modules.filter((m) =>
@@ -358,6 +653,34 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
               ),
             ),
       ).length;
+      const nextModule = modules.find((m) =>
+        m.kind === 'trials'
+          ? !events.some(
+              (e) => e.event_type === 'block_completed' && e.payload.block_id === m.block.block_id,
+            )
+          : !m.block_ids.every((id) =>
+              questionnaires.some(
+                (e) =>
+                  e.event_type === 'questionnaire_block_submitted' && e.payload.block_id === id,
+              ),
+            ),
+      );
+      const derivedStage =
+        row.closed_at
+          ? '已关闭'
+          : row.completed === 1
+          ? '已完成实验'
+          : linkedDevice && online && linkedDevice.stage_label
+            ? linkedDevice.stage_label
+            : nextModule
+              ? nextModule.kind === 'questionnaire'
+                ? '问卷作答中'
+                : nextModule.block.block_kind === 'test'
+                  ? '试玩练习中'
+                  : '正式任务中'
+              : events.length > 0
+                ? '进行中'
+                : '刚进入实验';
       return {
         session_id: session.session_id,
         reward_code: row.completed ? rewardCode(session.session_id) : null,
@@ -365,22 +688,193 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         configuration_revision: session.configuration_revision ?? 0,
         assignment_method: session.assignment_method ?? 'legacy',
         completed: row.completed === 1,
+        closed_at: row.closed_at,
+        online,
+        current_stage: derivedStage,
+        ip: linkedDevice?.ip ?? null,
         created_at: row.created_at,
         updated_at: updated,
+        last_seen_at: lastSeenAt,
         device_class: session.metadata.device_class,
         participation_mode: session.metadata.participation_mode,
-        completed_trials: finished,
-        total_trials: blocks.length ? blocks.reduce((n, b) => n + b.total_trials, 0) : 1,
+        completed_trials: requiredFinished,
+        total_trials: requiredTotal,
+        formal_completed_trials: formalFinished,
+        formal_total_trials: formalTotal,
         completed_modules: completedModules,
         total_modules: modules.length,
         questionnaire_blocks: questionnaires.length,
         comprehension_errors: errors,
+        event_count: events.length,
         formal_points: formalPoints,
         reward_cny: rate === null ? null : Math.round(formalPoints * rate * 100) / 100,
         issues,
       };
     });
   }
+
+  function adminOverview() {
+    const now = Date.now();
+    const summaries = adminSessions(now);
+    const summaryById = new Map(summaries.map((s) => [s.session_id, s]));
+    const active = configResponse();
+
+    const deviceList = [...devices.values()]
+      .filter((record) => !record.session_id || !summaryById.get(record.session_id)?.closed_at)
+      .map((record) => {
+        const online = isDeviceOnline(record, now);
+        const linked = record.session_id ? summaryById.get(record.session_id) : undefined;
+        const stage: DeviceStage = linked?.completed ? 'completed' : record.stage;
+        const stageLabel = linked?.completed
+          ? DEFAULT_STAGE_LABELS.completed
+          : record.stage_label || DEFAULT_STAGE_LABELS[stage];
+        const progressText = linked
+          ? linked.completed
+            ? `已完成 · 正式 ${linked.formal_completed_trials}/${linked.formal_total_trials} 轮`
+            : `任务 ${linked.completed_trials}/${linked.total_trials} · 模块 ${linked.completed_modules}/${linked.total_modules}`
+          : '尚未创建实验会话';
+        return {
+          device_id: record.device_id,
+          online,
+          ip: record.ip,
+          device_class: linked?.device_class ?? record.device_class,
+          user_agent_summary: record.user_agent_summary,
+          participation_mode: linked?.participation_mode ?? record.participation_mode,
+          session_id: record.session_id,
+          condition_id: linked?.condition_id ?? null,
+          stage,
+          stage_label: stageLabel,
+          progress_text: progressText,
+          completed: linked?.completed ?? false,
+          active_tabs: online ? Math.max(1, record.tabs.size) : 0,
+          first_seen_at: new Date(record.first_seen_ms).toISOString(),
+          last_seen_at: new Date(record.last_seen_ms).toISOString(),
+          idle_seconds: Math.max(0, Math.floor((now - record.last_seen_ms) / 1000)),
+        };
+      })
+      .sort((a, b) => {
+        if (a.online !== b.online) return a.online ? -1 : 1;
+        return Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at);
+      });
+
+    const onlineDevices = deviceList.filter((d) => d.online);
+    const onlineByClass = { desktop: 0, mobile: 0, tablet: 0, unknown: 0 };
+    for (const d of onlineDevices) {
+      if (d.device_class in onlineByClass) {
+        onlineByClass[d.device_class as DeviceClassName] += 1;
+      } else {
+        onlineByClass.unknown += 1;
+      }
+    }
+
+    const completedSessions = summaries.filter((s) => s.completed);
+    const validCompletedSessions = completedSessions.filter(
+      (s) => !s.issues.includes('轮次记录不完整'),
+    );
+    const inProgressSessions = summaries.filter((s) => !s.completed && !s.closed_at);
+    const activeInProgressSessions = inProgressSessions.filter((s) => s.online);
+    const stalledSessions = inProgressSessions.filter((s) =>
+      s.issues.includes('超过15分钟未更新'),
+    );
+
+    const conditionMap = new Map<
+      string,
+      { condition_id: string; total: number; completed: number; valid_completed: number; in_progress: number }
+    >();
+    for (const cond of active.config.conditions) {
+      if (!conditionMap.has(cond.condition_id)) {
+        conditionMap.set(cond.condition_id, {
+          condition_id: cond.condition_id,
+          total: 0,
+          completed: 0,
+          valid_completed: 0,
+          in_progress: 0,
+        });
+      }
+    }
+    const modeCounts = { on_site: 0, remote: 0, other: 0 };
+    const classCounts = { desktop: 0, mobile: 0, tablet: 0, unknown: 0 };
+    let totalCompletedTrials = 0;
+    let totalFormalTrials = 0;
+    let totalQuestionnaires = 0;
+    let totalEvents = 0;
+    let latestUpdateMs = 0;
+
+    for (const s of summaries) {
+      const entry = conditionMap.get(s.condition_id) ?? {
+        condition_id: s.condition_id,
+        total: 0,
+        completed: 0,
+        valid_completed: 0,
+        in_progress: 0,
+      };
+      entry.total += 1;
+      if (s.completed) {
+        entry.completed += 1;
+        if (!s.issues.includes('轮次记录不完整')) entry.valid_completed += 1;
+      } else if (!s.closed_at) {
+        entry.in_progress += 1;
+      }
+      conditionMap.set(s.condition_id, entry);
+
+      if (s.participation_mode === 'on_site') modeCounts.on_site += 1;
+      else if (s.participation_mode === 'remote') modeCounts.remote += 1;
+      else modeCounts.other += 1;
+
+      if (s.device_class in classCounts) {
+        classCounts[s.device_class as DeviceClassName] += 1;
+      } else {
+        classCounts.unknown += 1;
+      }
+
+      totalCompletedTrials += s.completed_trials;
+      totalFormalTrials += s.formal_completed_trials;
+      totalQuestionnaires += s.questionnaire_blocks;
+      totalEvents += s.event_count;
+      const ts = Date.parse(s.updated_at);
+      if (Number.isFinite(ts) && ts > latestUpdateMs) latestUpdateMs = ts;
+    }
+
+    return {
+      server: {
+        started_at: new Date(serverStartedAt).toISOString(),
+        now: new Date(now).toISOString(),
+        uptime_seconds: Math.max(0, Math.floor((now - serverStartedAt) / 1000)),
+        contract_version: CONTRACT_VERSION,
+        active_config_revision: active.revision,
+        active_config_name: active.config.name,
+        online_window_seconds: Math.round(presenceTimeoutMs / 1000),
+      },
+      devices: {
+        online_count: onlineDevices.length,
+        total_seen_count: deviceList.length,
+        in_entry_count: onlineDevices.filter((d) => !d.session_id).length,
+        in_experiment_count: onlineDevices.filter((d) => Boolean(d.session_id) && !d.completed).length,
+        completed_online_count: onlineDevices.filter((d) => d.completed).length,
+        by_device_class: onlineByClass,
+        list: deviceList,
+      },
+      data_summary: {
+        total_sessions: summaries.length,
+        completed_sessions: completedSessions.length,
+        valid_completed_sessions: validCompletedSessions.length,
+        in_progress_sessions: inProgressSessions.length,
+        active_in_progress_sessions: activeInProgressSessions.length,
+        stalled_sessions: stalledSessions.length,
+        issue_sessions: summaries.filter((s) => s.issues.length > 0).length,
+        total_completed_trials: totalCompletedTrials,
+        total_formal_trials: totalFormalTrials,
+        total_questionnaire_submissions: totalQuestionnaires,
+        total_events: totalEvents,
+        latest_submission_at: latestUpdateMs > 0 ? new Date(latestUpdateMs).toISOString() : null,
+        by_condition: [...conditionMap.values()],
+        by_participation_mode: modeCounts,
+        by_device_class: classCounts,
+      },
+      sessions: summaries,
+    };
+  }
+
   async function handleAdmin(
     req: IncomingMessage,
     res: ServerResponse,
@@ -397,6 +891,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     }
     if (req.method === 'GET' && pathname === '/api/admin/sessions') {
       sendJson(res, 200, { sessions: adminSessions() });
+      return;
+    }
+    if (req.method === 'GET' && pathname === '/api/admin/overview') {
+      sendJson(res, 200, adminOverview());
       return;
     }
     if (req.method === 'POST' && pathname === '/api/admin/config') {
@@ -519,7 +1017,12 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
 
   const creationLimit = new Map<string, { count: number; resetAt: number }>();
   const validationLimit = new Map<string, { count: number; resetAt: number }>();
-  function rateLimited(ip: string, bucket = creationLimit): boolean {
+  const presenceLimit = new Map<string, { count: number; resetAt: number }>();
+  function rateLimited(
+    ip: string,
+    bucket = creationLimit,
+    limit = SESSION_CREATIONS_PER_MINUTE,
+  ): boolean {
     const now = Date.now();
     const entry = bucket.get(ip);
     if (!entry || entry.resetAt <= now) {
@@ -527,7 +1030,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       return false;
     }
     entry.count += 1;
-    return entry.count > SESSION_CREATIONS_PER_MINUTE;
+    return entry.count > limit;
   }
 
   function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -610,11 +1113,12 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     return raw as SessionRow;
   }
 
-  function requireAuth(req: IncomingMessage): SessionRow | null {
+  function requireAuth(req: IncomingMessage, allowClosed = false): SessionRow | null {
     const token = parseCookies(req)[COOKIE_NAME];
     if (!token) return null;
     const found = stmtFindByToken.get(sha256(token).toString('hex'));
-    return found ? sessionRowFrom(found) : null;
+    const row = found ? sessionRowFrom(found) : null;
+    return row?.closed_at && !allowClosed ? null : row;
   }
 
   function setSessionCookie(res: ServerResponse, token: string): void {
@@ -670,8 +1174,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     const entry = value as EntryAck;
     if (
       !entry ||
-      entry.consent_version !== COLLECTION_MATERIAL.consentVersion ||
-      entry.instructions_version !== COLLECTION_MATERIAL.instructionsVersion ||
+      (entry.consent_version !== COLLECTION_MATERIAL.consentVersion &&
+        !PREVIOUS_COLLECTION_CONSENT_VERSIONS.includes(entry.consent_version)) ||
+      (entry.instructions_version !== COLLECTION_MATERIAL.instructionsVersion &&
+        entry.instructions_version !== PREVIOUS_COLLECTION_INSTRUCTIONS_VERSION) ||
       typeof entry.accepted_at !== 'string' ||
       !Number.isFinite(Date.parse(entry.accepted_at)) ||
       typeof entry.started_at !== 'string' ||
@@ -710,7 +1216,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     };
   }
 
-  async function exportShape(row: SessionRow) {
+  async function exportShape(row: SessionRow, adminExport = false) {
     const storedSession = JSON.parse(row.session_json) as Session;
     const storedRows = stmtListEvents.all(row.session_id) as { body: string }[];
     const storedEvents = storedRows.map((record) => JSON.parse(record.body) as EventEnvelope);
@@ -774,6 +1280,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         ? trialIds(m.block).map((id, i) => ({ id, index: i, block: m.block }))
         : [],
     ) ?? [{ id: PREVIEW_TRIAL_ID, index: 0, block: null }];
+    const aiSchedule =
+      hasScheduledAiVersions(session.experiment_plan?.version)
+        ? aiVersionSchedule(row.private_seed, session.experiment_plan?.version === PAIRED_AI_VERSIONS_PLAN)
+        : undefined;
     const trialResults = planned
       .filter((t) => events.some((e) => e.trial_id === t.id))
       .map((t) => {
@@ -782,13 +1292,25 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         const final = perTrial.find((e) => e.event_type === 'final_prediction_submitted');
         const source = perTrial.find((e) => e.event_type === 'source_selected');
         const confidence = perTrial.find((e) => e.event_type === 'confidence_submitted');
+        const aiVersion =
+          t.block?.block_kind === 'formal'
+            ? aiSchedule?.[Math.floor(t.index / AI_VERSION_ROUNDS)]?.version
+            : undefined;
         return {
           trial_id: t.id,
           block_id: t.block?.block_id ?? 'legacy',
           block_kind: t.block?.block_kind ?? 'formal',
           trial_index_in_block: t.index,
           scores_excluded_from_formal: t.block?.scores_excluded_from_formal ?? false,
-          condition_assignment: session.condition_assignment,
+          condition_assignment: aiVersion
+            ? {
+                ...(session.condition_assignment ?? performanceReference),
+                ai_hit_rate: aiVersion.percent / 100,
+                ai_accuracy_tier: aiVersion.id,
+              }
+            : session.condition_assignment,
+          ai_version: aiVersion?.label ?? null,
+          ai_version_round: aiVersion ? (t.index % AI_VERSION_ROUNDS) + 1 : null,
           independent: prediction?.payload.machine_id ?? null,
           final: final?.payload.machine_id ?? null,
           source: source?.payload.source ?? null,
@@ -803,6 +1325,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       session,
       events,
       entry: JSON.parse(row.entry_json) as EntryAck,
+      ...(adminExport ? { assigned_ai_versions: aiSchedule?.map(({ version }) => version.label) ?? null, closed_at: row.closed_at } : {}),
       completed: row.completed === 1,
       presentation_audit: auditRows.map((record) => JSON.parse(record.body) as AuditRecordInput),
       feedback,
@@ -819,6 +1342,83 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
   ): Promise<void> {
     const method = req.method ?? 'GET';
     enforceSameOrigin(req);
+
+    // Lightweight device presence heartbeat (also accepts text/plain for navigator.sendBeacon).
+    if (method === 'POST' && pathname === '/api/presence') {
+      const contentType = req.headers['content-type']?.split(';')[0]?.trim() ?? '';
+      if (contentType && contentType !== 'application/json' && contentType !== 'text/plain') {
+        throw new HttpError(415, 'INVALID_EVENT', '需要 application/json');
+      }
+      if (
+        rateLimited(
+          req.socket.remoteAddress ?? 'unknown',
+          presenceLimit,
+          PRESENCE_REQUESTS_PER_MINUTE,
+        )
+      ) {
+        sendError(res, 429, 'RATE_LIMITED', '心跳过于频繁');
+        return;
+      }
+      const body = (await readJson(req)) as {
+        device_id?: unknown;
+        tab_id?: unknown;
+        device_class?: unknown;
+        stage?: unknown;
+        stage_label?: unknown;
+        leaving?: unknown;
+      } | null;
+      const deviceId = typeof body?.device_id === 'string' ? body.device_id.trim() : '';
+      if (!deviceId || deviceId.length > 128) {
+        sendError(res, 400, 'INVALID_EVENT', '设备标识格式不正确');
+        return;
+      }
+      const tabId =
+        typeof body?.tab_id === 'string' && body.tab_id.trim().length > 0
+          ? body.tab_id.trim().slice(0, 128)
+          : 'default';
+      const rawClass = body?.device_class;
+      const deviceClass: DeviceClassName | undefined =
+        rawClass === 'desktop' ||
+        rawClass === 'mobile' ||
+        rawClass === 'tablet' ||
+        rawClass === 'unknown'
+          ? rawClass
+          : undefined;
+      const rawStage = body?.stage;
+      const stage: DeviceStage =
+        typeof rawStage === 'string' && VALID_DEVICE_STAGES.has(rawStage as DeviceStage)
+          ? (rawStage as DeviceStage)
+          : 'entry';
+      const stageLabel =
+        typeof body?.stage_label === 'string' ? body.stage_label.trim().slice(0, 60) : undefined;
+      const leaving = body?.leaving === true;
+      const authRow = requireAuth(req, true);
+      if (authRow?.closed_at) {
+        sendJson(res, 200, { ok: true, server_time: new Date().toISOString() });
+        return;
+      }
+      const authSession = authRow ? (JSON.parse(authRow.session_json) as Session) : null;
+      const resolvedStage: DeviceStage = authRow?.completed === 1 ? 'completed' : stage;
+      upsertDevice({
+        deviceId,
+        req,
+        ...(deviceClass ? { deviceClass } : {}),
+        ...(authSession
+          ? {
+              deviceClass: authSession.metadata.device_class,
+              participationMode: authSession.metadata.participation_mode,
+              sessionId: authRow?.session_id ?? null,
+            }
+          : {}),
+        stage: resolvedStage,
+        ...(stageLabel ? { stageLabel } : {}),
+        tabId,
+        leaving,
+      });
+      sendJson(res, 200, { ok: true, server_time: new Date().toISOString() });
+      return;
+    }
+
     if (
       method === 'POST' &&
       req.headers['content-type']?.split(';')[0]?.trim() !== 'application/json'
@@ -852,6 +1452,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       if (existing) {
         // Existing authenticated cookie resumes the session, preserving events.
         const liveSession = await loadLive(existing);
+        touchSessionActivity(req, existing);
         sendJson(res, 200, snapshot(existing, liveSession));
         return;
       }
@@ -880,15 +1481,18 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       const choices = assignedConfig?.config.conditions ?? [performanceReference];
       const assigned = choices[randomInt(choices.length)] ?? performanceReference;
       const privateSeed = randomBytes(32).toString('hex');
+      const assignedPlan = assignedConfig?.config.plan ?? configuredPlan;
+      const usesThreeVersions = assignedPlan?.version === THREE_AI_VERSIONS_PLAN;
+      const configurationRevision = assignedConfig?.revision ?? 0;
       const adapter = createOneTrialPreview({
         adviceForSelf: false,
         requireConsentVersion: entry.consent_version,
         requirePractice: practiceRequired,
         performanceReference: assigned,
-        plan: assignedConfig?.config.plan ?? configuredPlan,
+        plan: assignedPlan ? randomizeMechanismOrder(assignedPlan, () => randomInt(2)) : undefined,
         privateSeed,
         seedSession: {
-          configuration_revision: assignedConfig?.revision ?? 0,
+          configuration_revision: configurationRevision,
           assignment_method: choices.length > 1 ? 'equal_random' : 'single',
           questionnaire_validation_version: '1.0.0',
           participant_id: randomUUID(),
@@ -911,24 +1515,50 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       });
       const token = randomBytes(32).toString('base64url');
       const createdAt = new Date().toISOString();
-      stmtInsertSession.run(
-        session.session_id,
-        JSON.stringify(session),
-        JSON.stringify(entry),
-        entry.consent_version,
-        sha256(token).toString('hex'),
-        createdAt,
-        privateSeed,
+      const saveSession = (seed: string) => stmtInsertSession.run(
+        session.session_id, JSON.stringify(session), JSON.stringify(entry), entry.consent_version,
+        sha256(token).toString('hex'), createdAt, seed, Number(usesThreeVersions), configurationRevision,
       );
+      if (assignedPlan?.version === PAIRED_AI_VERSIONS_PLAN) {
+        const pairSlot = randomInt(AI_VERSION_ORDER_COUNT);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const exposureSlots = aiVersionPair(pairSlot).map(({ id }) =>
+            (stmtNextAiExposure.get(configurationRevision, id) as { slot: number }).slot,
+          );
+          saveSession(`${privateSeed}:${[pairSlot, ...exposureSlots].join(',')}`);
+          db.exec('COMMIT');
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      } else saveSession(privateSeed);
       const row = sessionRowFrom(stmtFindById.get(session.session_id));
-      live.set(session.session_id, Promise.resolve({ adapter, session }));
+      const liveSession = hasScheduledAiVersions(assignedPlan?.version)
+        ? await loadLive(row)
+        : { adapter, session };
+      live.set(session.session_id, Promise.resolve(liveSession));
+      touchSessionActivity(req, row, 'connected', '已进入实验');
       setSessionCookie(res, token);
-      sendJson(res, 200, snapshot(row, { adapter, session }));
+      sendJson(res, 200, snapshot(row, liveSession));
       return;
     }
 
     if (method === 'POST' && pathname === '/api/logout') {
+      const existing = requireAuth(req);
       await readJson(req);
+      if (existing) {
+        const mappedId = sessionToDeviceId.get(existing.session_id);
+        if (mappedId) {
+          const rec = devices.get(mappedId);
+          if (rec && rec.session_id === existing.session_id) {
+            rec.session_id = null;
+            rec.stage = 'entry';
+            rec.stage_label = DEFAULT_STAGE_LABELS.entry;
+          }
+          sessionToDeviceId.delete(existing.session_id);
+        }
+      }
       clearSessionCookie(res);
       sendJson(res, 200, { ok: true });
       return;
@@ -939,6 +1569,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
       sendError(res, 401, 'SESSION_EXPIRED', '未认证或会话已失效');
       return;
     }
+    touchSessionActivity(req, row);
 
     const trialId =
       new URL(req.url ?? '/', 'http://localhost').searchParams.get('trial_id') ?? PREVIEW_TRIAL_ID;
@@ -1176,6 +1807,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
           }
           return durableReceipt(memoryReceipt, row, receiptId, persistedAt);
         });
+        touchSessionActivity(req, row, 'completed', '已完成实验');
         sendJson(res, 200, receipt);
         return;
       }
@@ -1221,7 +1853,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     const rows = (stmtListSessions.all() as unknown as SessionRow[]).filter(
       (row) => !selected || selected.includes(row.session_id),
     );
-    const shapes = await Promise.all(rows.map((row) => exportShape(row)));
+    const shapes = await Promise.all(rows.map((row) => exportShape(row, true)));
     if (query.get('format') === 'csv') {
       const header = [
         'session_id',
@@ -1266,6 +1898,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         'assignment_method',
         'reward_code',
         'comprehension_error_count',
+        'ai_version',
+        'ai_version_round',
+        'assigned_ai_versions',
+        'closed_at',
       ];
       const lines = [header.join(',')];
       for (const bundle of shapes) {
@@ -1284,7 +1920,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
           const confidence = shape.events.find((e) => e.event_type === 'confidence_submitted');
           const practice = shape.events.find((e) => e.event_type === 'practice_completed');
           const evaluation = shape.feedback?.advice_evaluation;
-          const assigned = shape.session.condition_assignment ?? performanceReference;
+          const assigned =
+            trial?.condition_assignment ?? shape.session.condition_assignment ?? performanceReference;
           const practicePoints = bundle.session.experiment_plan
             ? bundle.trial_results
                 .filter((t) => t.scores_excluded_from_formal)
@@ -1364,6 +2001,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
                   0,
                 ),
               ),
+              csvCell(trial?.ai_version),
+              csvCell(trial?.ai_version_round),
+              csvCell(bundle.assigned_ai_versions?.join(' → ')),
+              csvCell(bundle.closed_at),
             ].join(','),
           );
         }
@@ -1500,6 +2141,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     closed = true;
     live.clear();
     locks.clear();
+    devices.clear();
+    sessionToDeviceId.clear();
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections?.();

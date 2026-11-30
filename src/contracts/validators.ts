@@ -143,7 +143,7 @@ const payloadSchemas: Readonly<Record<z.infer<typeof eventType>, z.ZodTypeAny | 
     block_id: z.string().min(1),
     instrument_version: z.string().min(1),
     wording_profile: z.enum(['SELF_AI', 'HUMAN_AI']),
-    position: z.enum(['pre', 'post']),
+    position: z.enum(['pre', 'mid', 'post']),
     comprehension_errors: z
       .array(
         z

@@ -66,6 +66,8 @@ export interface BlockSpec {
   readonly outro_notice: string;
   /** When true, points earned in this block do NOT roll into the formal score. */
   readonly scores_excluded_from_formal: boolean;
+  /** Direct lever practice, with no confidence or advice/source-choice task. */
+  readonly continuous_practice?: boolean;
 }
 
 /**

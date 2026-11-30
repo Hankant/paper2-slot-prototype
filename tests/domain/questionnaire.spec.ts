@@ -10,10 +10,12 @@ describe('questionnaire instrument configuration', () => {
   it('keeps all editable demo content in one validated instrument', () => {
     expect(QUESTIONNAIRE_INSTRUMENT.wordingProfile).toBe('SELF_AI');
     expect(blocksAt(QUESTIONNAIRE_INSTRUMENT, 'pre').map((block) => block.id)).toEqual([
+      'pre-mps',
       'pre-prior-beliefs',
       'pre-comprehension',
     ]);
-    expect(blocksAt(QUESTIONNAIRE_INSTRUMENT, 'post')).toHaveLength(4);
+    expect(blocksAt(QUESTIONNAIRE_INSTRUMENT, 'mid')).toHaveLength(0);
+    expect(blocksAt(QUESTIONNAIRE_INSTRUMENT, 'post')).toHaveLength(6);
     const ids = QUESTIONNAIRE_INSTRUMENT.blocks.flatMap((block) =>
       block.questions.map((question) => question.id),
     );

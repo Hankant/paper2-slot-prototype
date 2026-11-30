@@ -9,8 +9,7 @@ import { tmpdir, cpus, totalmem } from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createRemoteAdapter } from '../../src/adapters/http/remote-adapter.js';
-import { createExperimentPlan } from '../../src/domain/experiment-plan.js';
-import { QUESTIONNAIRE_INSTRUMENT as instrument } from '../../src/domain/questionnaire-instrument-demo.js';
+import { getQuestionnaireInstrument } from '../../src/domain/questionnaire-instrument-demo.js';
 import { ImmersiveRun } from '../../src/experiment/immersive-run.js';
 import { RunOrchestrator } from '../../src/experiment/run-orchestrator.js';
 import { COLLECTION_MATERIAL } from '../../src/domain/collection-materials.js';
@@ -21,7 +20,7 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
   async () => {
     const directory = mkdtempSync(path.join(tmpdir(), 'paper2-load50-'));
     const databasePath = path.join(directory, 'synthetic.sqlite');
-    const plan = createExperimentPlan();
+    const formalRounds = 8;
     const timings: { route: string; status: number; ms: number }[] = [];
     const failures: string[] = [];
     let child: ChildProcess | undefined;
@@ -50,8 +49,8 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
           STATIC_DIR: 'dist',
           NODE_ENV: 'test',
           SECURE_COOKIES: '0',
-          PRACTICE_ROUNDS: '3',
-          FORMAL_ROUNDS: '8',
+          PRACTICE_ROUNDS: '5',
+          FORMAL_ROUNDS: String(formalRounds),
         },
       });
       child.stdout?.on('data', (data) => {
@@ -116,10 +115,14 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
         if (setCookie) cookie = setCookie.split(';')[0]!;
         return new Response(body, { status: response.status, headers: response.headers });
       };
-      const adapter = createRemoteAdapter({ fetchImpl, storage: null, entry, maxAttempts: 1 });
+      const adapter = createRemoteAdapter({
+        fetchImpl,
+        storage: null,
+        entry,
+        maxAttempts: 1,
+      });
       const run = new ImmersiveRun(adapter, 'practice-trial-0', { credential });
-      const flow = new RunOrchestrator(run, plan);
-      return { participant, adapter, run, flow, fetchImpl };
+      return { participant, adapter, run, fetchImpl };
     });
     try {
       await start();
@@ -135,9 +138,12 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
       failures.push(...rejected.map((r) => String(r.reason)));
       expect(rejected, 'All 50 participants must be admitted in one burst').toHaveLength(0);
       const results = await Promise.allSettled(
-        clients.map(async ({ participant, adapter, run, flow }) => {
+        clients.map(async ({ participant, adapter, run }) => {
+          const plan = run.session.experiment_plan!;
+          const flow = new RunOrchestrator(run, plan);
           for (const module of plan.modules) {
             if (module.kind === 'questionnaire') {
+              const instrument = getQuestionnaireInstrument(module.instrument_version);
               for (const id of module.block_ids) {
                 const block = instrument.blocks.find((b) => b.id === id)!;
                 await run.submitQuestionnaireBlock({
@@ -153,7 +159,7 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
                         ? (q.correctAnswer ?? q.options[0]!.value)
                         : q.kind === 'text'
                           ? `synthetic-${participant}`
-                          : q.min,
+                          : (q.specialOptions?.[0]?.value ?? q.min),
                     skipped: false,
                     response_ms: 100,
                   })),
@@ -161,16 +167,17 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
               }
             } else {
               await flow.enter(module.block);
+              if (module.block.continuous_practice) {
+                await flow.advance(module.block, true);
+                continue;
+              }
               for (let round = 0; round < module.block.total_trials; round++) {
                 await run.predict(participant % 2 ? 'B' : 'A', 50);
-                const useAi = (participant + round) % 2 === 0;
-                await run.chooseSource(useAi ? 'ai' : 'human');
-                if (useAi) {
-                  await run.markAdvicePresented();
-                  run.chatCompleted = true;
-                  run.finishChat();
-                }
-                await run.confirmFinal('C');
+                await run.chooseSource('ai');
+                await run.markAdvicePresented();
+                run.chatCompleted = true;
+                run.finishChat();
+                await run.confirmFinal(participant % 2 ? 'C' : 'A');
                 const feedback = await run.startDraw();
                 await run.presentFeedback(feedback);
                 await flow.advance(module.block);
@@ -191,15 +198,17 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
           await run.finish();
           expect(run.completed).toBe(true);
           const exported = await adapter.export();
-          expect(exported.feedbacks).toHaveLength(11);
-          expect(exported.trial_results).toHaveLength(11);
+          expect(exported.feedbacks).toHaveLength(formalRounds);
+          expect(exported.trial_results.filter((t: unknown) => (t as { block_kind: string }).block_kind === 'formal')).toHaveLength(formalRounds);
           expect(exported.presentation_audit).toHaveLength(1);
           expect(
             exported.events.filter((e) => e.event_type === 'questionnaire_block_submitted'),
-          ).toHaveLength(6);
+          ).toHaveLength(
+            plan.modules.reduce((count, m) => count + (m.kind === 'questionnaire' ? m.block_ids.length : 0), 0),
+          );
           expect(
             exported.events.filter((e) => e.event_type === 'prediction_submitted'),
-          ).toHaveLength(11);
+          ).toHaveLength(formalRounds);
           expect(exported.events.every((e) => e.session_id === run.session.session_id)).toBe(true);
           expect(exported.events.map((e) => e.sequence_no)).toEqual(
             exported.events.map((_, i) => i),
@@ -217,6 +226,7 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
       failures.push(...results.filter((r) => r.status === 'rejected').map((r) => String(r.reason)));
       expect(completed, failures.join('\n')).toBe(50);
       expect(new Set(clients.map((c) => c.run.session.session_id)).size).toBe(50);
+      expect(new Set(clients.map((c) => c.run.session.participant_id)).size).toBe(50);
       await stop();
       await start();
       await Promise.all(
@@ -231,7 +241,29 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
         headers: { authorization: 'Bearer synthetic-load50-admin-only' },
       });
       expect(response.status).toBe(200);
-      expect((await response.text()).trim().split('\r\n')).toHaveLength(551);
+      const [header, ...rows] = (await response.text()).trim().split('\r\n');
+      expect(rows).toHaveLength(50 * formalRounds);
+      expect(header).toContain('session_id,participant_id');
+      for (const { run } of clients) {
+        const { session_id, participant_id } = run.session;
+        expect(rows.filter((row) =>
+          row.startsWith(`${session_id},${participant_id},`)
+        )).toHaveLength(formalRounds);
+      }
+      const overview = await fetch(base + '/api/admin/overview', {
+        headers: { authorization: 'Bearer synthetic-load50-admin-only' },
+      }).then((r) => r.json());
+      expect(overview.data_summary.valid_completed_sessions).toBe(50);
+      const exported = await fetch(base + '/api/admin/export', {
+        headers: { authorization: 'Bearer synthetic-load50-admin-only' },
+      }).then((r) => r.json());
+      expect(exported.sessions).toHaveLength(50);
+      for (const { assigned_ai_versions: versions, trial_results: trials } of exported.sessions) {
+        expect(new Set(versions).size).toBe(2);
+        expect(trials.map((t: { ai_version: string }) => t.ai_version)).toEqual(
+          versions.flatMap((name: string) => Array(4).fill(name)),
+        );
+      }
       await stop();
       const { DatabaseSync } = createRequire(import.meta.url)(
         'node:sqlite',
@@ -244,7 +276,7 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
         });
         expect(
           db.prepare('SELECT COUNT(*) AS n FROM trial_access WHERE feedback_loaded=1').get(),
-        ).toEqual({ n: 550 });
+        ).toEqual({ n: 50 * formalRounds });
       } finally {
         db.close();
       }

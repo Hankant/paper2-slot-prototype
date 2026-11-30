@@ -19,6 +19,8 @@ export function answerError(
       return q.incorrectFeedback ?? '请重新检查任务说明。';
   } else if (q.kind === 'text') {
     if (typeof value !== 'string' || value.length > q.maxLength) return '文字长度或格式不正确。';
+  } else if (typeof value === 'string' && q.specialOptions?.some((o) => o.value === value)) {
+    return null;
   } else if (
     typeof value !== 'number' ||
     !Number.isFinite(value) ||

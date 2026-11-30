@@ -60,7 +60,7 @@ export async function mountPractice(
             </section>
             <aside class="performance-panel" aria-label="本实验展示的来源表现">
               <p class="eyebrow">来源表现</p><h2>本轮参考信息</h2>
-              <div><span>人类平均命中率</span><b>${percent(reference.human_average_hit_rate)}</b><small>来自同类任务的人类平均表现</small></div>
+              <div><span>人类参考命中率</span><b>${percent(reference.human_average_hit_rate)}</b><small>本任务提供的人类预测参照。</small></div>
               <div><span>AI 助手命中率</span><b>${percent(reference.ai_hit_rate)}</b><small>本次实验分配的 AI 表现水平</small></div>
               <footer><span>当前累计</span><strong>${rewardText(reference, points)}</strong></footer>
             </aside>

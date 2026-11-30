@@ -3,15 +3,17 @@ import { ImmersiveRun } from './experiment/immersive-run.js';
 import { mountEntry } from './ui/atelier/entry-screen.js';
 import { mountExperimentFlow } from './ui/experiment-flow.js';
 import { ENTRY_MATERIAL } from './domain/entry-materials.js';
-import { EXPERIMENT_PLAN } from './domain/experiment-plan.js';
+import { EXPERIMENT_PLAN, randomizeMechanismOrder } from './domain/experiment-plan.js';
 import { CONTRACT_VERSION } from '@contracts';
+import { AI_VERSION_ORDER_COUNT } from './domain/ai-versions.js';
 
 mountEntry(async (entry) => {
   const adapter = createOneTrialPreview({
     adviceForSelf: false,
     requireConsentVersion: ENTRY_MATERIAL.consentVersion,
-    plan: EXPERIMENT_PLAN,
-    seedSession:{questionnaire_validation_version:'1.0.0'},
+    plan: randomizeMechanismOrder(EXPERIMENT_PLAN, Math.random),
+    privateSeed: `preview-only-v2:${Math.floor(Math.random() * AI_VERSION_ORDER_COUNT)},0,0`,
+    seedSession: { questionnaire_validation_version: '1.0.0' },
   });
   const first = EXPERIMENT_PLAN.modules.find((m) => m.kind === 'trials');
   if (first?.kind !== 'trials') throw new Error('缺少任务模块');
