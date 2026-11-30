@@ -14,6 +14,7 @@ import {
   POST_TASK_QUESTIONNAIRE_V4,
   POST_TASK_QUESTIONNAIRE_V5,
   POST_TASK_QUESTIONNAIRE_V6,
+  POST_TASK_QUESTIONNAIRE_V7,
 } from './questionnaire-instrument-demo.js';
 import { MECHANISM_QUESTIONNAIRE_INSTRUMENT } from './questionnaire-instrument-mechanism.js';
 
@@ -176,6 +177,7 @@ export function randomizeMechanismOrder(
         m.instrument_version !== POST_TASK_QUESTIONNAIRE_V4.version &&
         m.instrument_version !== POST_TASK_QUESTIONNAIRE_V5.version &&
         m.instrument_version !== POST_TASK_QUESTIONNAIRE_V6.version &&
+        m.instrument_version !== POST_TASK_QUESTIONNAIRE_V7.version &&
         m.instrument_version !== MECHANISM_QUESTIONNAIRE_INSTRUMENT.version)
     )
       continue;

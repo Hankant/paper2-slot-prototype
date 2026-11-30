@@ -39,6 +39,7 @@ for (const width of [1280, 390])
     await rounds(page, 2);
     const mid = page.locator('[data-block-id="mid-performance-beliefs"]');
     await expect(mid).toBeVisible();
+    await expect(mid).toContainText('先前实验测得的人类平均命中率为 46%');
     await expect(mid.locator('[data-question-id="MID_ACC_SELF"]')).toHaveCount(0);
     const higher = mid.locator('[data-item-id="POST_SELF_HIGHER_PP"]');
     const lower = mid.locator('[data-item-id="POST_SELF_LOWER_PP"]');

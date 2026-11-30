@@ -86,7 +86,7 @@ export const POST_TASK_QUESTIONNAIRE_V6 = defineQuestionnaireInstrument({
     };
   }),
 });
-export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
+export const POST_TASK_QUESTIONNAIRE_V7 = defineQuestionnaireInstrument({
   ...POST_TASK_QUESTIONNAIRE_V6,
   version: 'mechanism-questionnaire-2026-11-30-v7',
   blocks: POST_TASK_QUESTIONNAIRE_V6.blocks.map((block) =>
@@ -129,6 +129,25 @@ export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
       : block,
   ),
 });
+export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
+  ...POST_TASK_QUESTIONNAIRE_V7,
+  version: 'mechanism-questionnaire-2026-11-30-v8',
+  blocks: POST_TASK_QUESTIONNAIRE_V7.blocks.map((block) =>
+    block.id === 'mid-performance-beliefs'
+      ? {
+          ...block,
+          questions: block.questions.map((question) =>
+            question.id === SELF_ACCURACY_COMPARISON
+              ? {
+                  ...question,
+                  prompt: `先前实验测得的人类平均命中率为 ${HUMAN_REFERENCE_PERCENT}%。你觉得自己不参考 AI 时的预测命中率，与这个数字相比如何？`,
+                }
+              : question,
+          ),
+        }
+      : block,
+  ),
+});
 export const QUESTIONNAIRE_INSTRUMENTS = [
   LEGACY_010_QUESTIONNAIRE_INSTRUMENT,
   LEGACY_QUESTIONNAIRE_INSTRUMENT,
@@ -137,6 +156,7 @@ export const QUESTIONNAIRE_INSTRUMENTS = [
   POST_TASK_QUESTIONNAIRE_V4,
   POST_TASK_QUESTIONNAIRE_V5,
   POST_TASK_QUESTIONNAIRE_V6,
+  POST_TASK_QUESTIONNAIRE_V7,
   QUESTIONNAIRE_INSTRUMENT,
 ];
 
