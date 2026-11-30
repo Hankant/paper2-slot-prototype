@@ -4,6 +4,7 @@ import type {
   QuestionnaireQuestion,
   QuestionnaireResponseValue,
 } from './questionnaire.js';
+import { isQuestionVisible } from './questionnaire.js';
 
 export function answerError(
   q: QuestionnaireQuestion,
@@ -54,13 +55,18 @@ export function validateQuestionnaireSubmission(
     throw new Error('问卷存在缺题、重复题或未知题目');
   if (!block.randomizeQuestions && payload.item_order.some((id, i) => id !== ids[i]))
     throw new Error('题目呈现顺序不匹配');
+  const responses = new Map(payload.responses.map((r) => [r.item_id, r]));
   for (const q of block.questions) {
-    const response = payload.responses.find((r) => r.item_id === q.id);
+    const response = responses.get(q.id);
     if (!response) throw new Error('缺少作答');
     const missing =
       response.value === null || (typeof response.value === 'string' && !response.value.trim());
     if (missing !== response.skipped || (response.skipped && response.value !== null))
       throw new Error('跳过标记与答案不一致');
+    if (!isQuestionVisible(q, (id) => responses.get(id)?.value)) {
+      if (!response.skipped) throw new Error(`${q.id}: 该追问未显示。`);
+      continue;
+    }
     const error = answerError(q, response.value);
     if (error) throw new Error(`${q.id}: ${error}`);
   }

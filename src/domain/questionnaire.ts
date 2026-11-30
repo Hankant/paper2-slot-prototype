@@ -13,6 +13,7 @@ interface QuestionBase {
   readonly prompt: string;
   readonly help?: string;
   readonly required: boolean;
+  readonly visibleWhen?: { readonly itemId: string; readonly value: string };
 }
 
 export interface ChoiceQuestion extends QuestionBase {
@@ -63,6 +64,14 @@ export interface QuestionnaireInstrument {
 
 export type QuestionnaireBlockPayload = EventPayloadMap['questionnaire_block_submitted'];
 
+export function isQuestionVisible(
+  question: QuestionnaireQuestion,
+  answer: (itemId: string) => QuestionnaireResponseValue | undefined,
+): boolean {
+  const condition = question.visibleWhen;
+  return !condition || answer(condition.itemId) === condition.value;
+}
+
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`问卷配置错误：${message}`);
 }
@@ -79,10 +88,22 @@ export function defineQuestionnaireInstrument(
     assert(!blockIds.has(block.id), `重复 block id: ${block.id}`);
     blockIds.add(block.id);
     assert(block.questions.length > 0, `${block.id} 没有题目`);
-    for (const question of block.questions) {
+    for (const [index, question] of block.questions.entries()) {
       assert(!itemIds.has(question.id), `重复 item id: ${question.id}`);
       itemIds.add(question.id);
       assert(question.prompt.trim().length > 0, `${question.id} 缺少题干`);
+      if (question.visibleWhen) {
+        const condition = question.visibleWhen;
+        const parent = block.questions.slice(0, index).find((q) => q.id === condition.itemId);
+        assert(
+          question.kind === 'slider' &&
+            !block.randomizeQuestions &&
+            parent?.kind === 'single_choice' &&
+            !parent.visibleWhen &&
+            parent.options.some((option) => option.value === condition.value),
+          `${question.id} 的追问条件无效`,
+        );
+      }
       if (question.kind === 'single_choice') {
         assert(question.options.length >= 2, `${question.id} 至少需要两个选项`);
         const values = new Set(question.options.map((option) => option.value));

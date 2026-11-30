@@ -16,6 +16,7 @@ import { ImmersiveRun } from '../../src/experiment/immersive-run.js';
 import { RunOrchestrator } from '../../src/experiment/run-orchestrator.js';
 import { COLLECTION_MATERIAL } from '../../src/domain/collection-materials.js';
 import { CONTRACT_VERSION, CLIENT_VERSION, type EntryCredential } from '@contracts';
+import { syntheticResponses } from '../helpers/synthetic-questionnaire.js';
 
 it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
   'persists %s questionnaires through SQLite restart with frozen material and correct timing',
@@ -88,17 +89,7 @@ it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
               instrument_version: instrument.version,
               wording_profile: instrument.wordingProfile,
               item_order: block.questions.map((q) => q.id),
-              responses: block.questions.map((q) => ({
-                item_id: q.id,
-                value:
-                  q.kind === 'single_choice'
-                    ? (q.correctAnswer ?? q.options[0]!.value)
-                    : q.kind === 'text'
-                      ? '没有'
-                      : (q.specialOptions?.[0]?.value ?? q.min),
-                skipped: false,
-                response_ms: 200,
-              })),
+              responses: syntheticResponses(block, '没有'),
             };
             await run.submitQuestionnaireBlock(payload);
             if (
@@ -183,7 +174,7 @@ it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
             expect(trial.feedback.points_awarded).toBe(expectedHit ? 10 : 0);
           }
         }
-        expect(questionnaires.flatMap((e) => e.payload.responses)).toHaveLength(38);
+        expect(questionnaires.flatMap((e) => e.payload.responses)).toHaveLength(40);
         const csv = await fetch(base + '/api/admin/export?format=csv', {
           headers: { Authorization: 'Bearer ' + options.adminToken },
         });

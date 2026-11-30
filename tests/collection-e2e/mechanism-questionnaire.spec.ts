@@ -39,11 +39,34 @@ for (const width of [1280, 390])
     await rounds(page, 2);
     const mid = page.locator('[data-block-id="mid-performance-beliefs"]');
     await expect(mid).toBeVisible();
-    await mid.locator('[data-question-id="MID_ACC_SELF"]').fill('61');
+    await expect(mid.locator('[data-question-id="MID_ACC_SELF"]')).toHaveCount(0);
+    const higher = mid.locator('[data-item-id="POST_SELF_HIGHER_PP"]');
+    const lower = mid.locator('[data-item-id="POST_SELF_LOWER_PP"]');
+    const choose = (value: string) =>
+      mid.locator(`input[name="POST_SELF_VS_HUMAN_REFERENCE"][value="${value}"]`).check();
+    await expect(higher).toBeHidden();
+    await expect(lower).toBeHidden();
+    await choose('higher');
+    await expect(higher).toBeVisible();
+    await higher.locator('input').fill('9');
+    await choose('about_same');
+    await expect(higher).toBeHidden();
+    await expect(lower).toBeHidden();
+    await choose('not_credible');
+    await expect(higher).toBeHidden();
+    await expect(lower).toBeHidden();
+    const direction = width === 390 ? 'lower' : 'higher';
+    const difference = direction === 'higher' ? higher : lower;
+    await choose(direction);
+    await expect(difference).toContainText('尚未作答');
     await expect(mid.locator('input[value="unable_to_estimate"]')).toHaveCount(0);
     const aiEstimate = mid.locator('input[type="range"][data-question-id="MID_ACC_AI"]');
     await aiEstimate.fill('70');
+    await mid.locator('button[type="submit"]').click();
+    await expect(difference.getByRole('alert')).toContainText('请完成这一题');
+    await difference.locator('input').fill('12');
     await page.reload();
+    await expect(difference.locator('input')).toHaveValue('12');
     await expect(aiEstimate).toHaveValue('70');
     await mid.locator('button[type="submit"]').click();
     await expect(mid).toHaveCount(0);
@@ -94,7 +117,7 @@ for (const width of [1280, 390])
       };
     }>;
     const qs = events.filter((e) => e.event_type === 'questionnaire_block_submitted');
-    expect(qs.flatMap((e) => e.payload.responses)).toHaveLength(38);
+    expect(qs.flatMap((e) => e.payload.responses)).toHaveLength(40);
     expect(qs.find((e) => e.payload.block_id === 'post-checks-v2')?.payload.item_order).toEqual([
       'POST_EDIT_RULE_V2',
     ]);
@@ -121,6 +144,20 @@ for (const width of [1280, 390])
         .find((e) => e.payload.block_id === 'mid-performance-beliefs')!
         .payload.responses.find((r) => r.item_id === 'MID_ACC_AI')!.value,
     ).toBe(70);
+    const postAccuracy = qs.find((e) => e.payload.block_id === 'mid-performance-beliefs')!;
+    expect(postAccuracy.payload.responses.slice(0, 3)).toMatchObject([
+      { item_id: 'POST_SELF_VS_HUMAN_REFERENCE', value: direction, skipped: false },
+      {
+        item_id: 'POST_SELF_HIGHER_PP',
+        value: direction === 'higher' ? 12 : null,
+        skipped: direction !== 'higher',
+      },
+      {
+        item_id: 'POST_SELF_LOWER_PP',
+        value: direction === 'lower' ? 12 : null,
+        skipped: direction !== 'lower',
+      },
+    ]);
     expect(data.completed).toBe(true);
     await page.reload();
     await expect(page.getByRole('heading', { name: '感谢完成本次任务' })).toBeVisible();

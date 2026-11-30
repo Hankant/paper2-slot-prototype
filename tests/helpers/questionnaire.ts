@@ -13,14 +13,14 @@ const ANSWERS: Record<string, string> = {
 export async function completeQuestionnaireBlock(page: Page, blockId: string): Promise<void> {
   const block = page.locator(`[data-block-id="${blockId}"]`);
   await expect(block).toBeVisible();
-  for (const slider of await block.locator('input[type="range"]').all()) {
+  for (const slider of await block.locator('input[type="range"]:visible').all()) {
     await slider.evaluate((element) => {
       const input = element as HTMLInputElement;
       input.value = String(Math.min(Number(input.max), 60));
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
-  for (const item of await block.locator('[data-item-id]').all()) {
+  for (const item of await block.locator('[data-item-id]:visible').all()) {
     const id = await item.getAttribute('data-item-id');
     const radios = item.locator('input[type="radio"]');
     if ((await radios.count()) > 0) {

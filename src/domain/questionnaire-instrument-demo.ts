@@ -4,6 +4,9 @@ import { MECHANISM_QUESTIONNAIRE_INSTRUMENT } from './questionnaire-instrument-m
 import { defineQuestionnaireInstrument } from './questionnaire.js';
 import type { QuestionnaireInstrument } from './questionnaire.js';
 
+const HUMAN_REFERENCE_PERCENT = 46;
+const SELF_ACCURACY_COMPARISON = 'POST_SELF_VS_HUMAN_REFERENCE';
+
 export { LEGACY_QUESTIONNAIRE_INSTRUMENT };
 export const POST_TASK_QUESTIONNAIRE_V3 = defineQuestionnaireInstrument({
   ...MECHANISM_QUESTIONNAIRE_INSTRUMENT,
@@ -65,7 +68,7 @@ export const POST_TASK_QUESTIONNAIRE_V5 = defineQuestionnaireInstrument({
       : block,
   ),
 });
-export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
+export const POST_TASK_QUESTIONNAIRE_V6 = defineQuestionnaireInstrument({
   ...POST_TASK_QUESTIONNAIRE_V5,
   version: 'mechanism-questionnaire-2026-11-30-v6',
   blocks: POST_TASK_QUESTIONNAIRE_V5.blocks.map((block) => {
@@ -83,6 +86,49 @@ export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
     };
   }),
 });
+export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
+  ...POST_TASK_QUESTIONNAIRE_V6,
+  version: 'mechanism-questionnaire-2026-11-30-v7',
+  blocks: POST_TASK_QUESTIONNAIRE_V6.blocks.map((block) =>
+    block.id === 'mid-performance-beliefs'
+      ? {
+          ...block,
+          questions: [
+            {
+              id: SELF_ACCURACY_COMPARISON,
+              kind: 'single_choice',
+              required: true,
+              prompt: `本实验给出的人类平均命中率为 ${HUMAN_REFERENCE_PERCENT}%。你觉得自己不参考 AI 时的预测命中率，与这个数字相比如何？`,
+              options: [
+                { value: 'higher', label: '高' },
+                { value: 'lower', label: '低' },
+                { value: 'about_same', label: '差不多' },
+                { value: 'not_credible', label: '我觉得这个命中率不可信' },
+              ],
+            },
+            ...(['higher', 'lower'] as const).map((direction) => {
+              const higher = direction === 'higher';
+              const max = higher ? 100 - HUMAN_REFERENCE_PERCENT : HUMAN_REFERENCE_PERCENT;
+              return {
+                id: higher ? 'POST_SELF_HIGHER_PP' : 'POST_SELF_LOWER_PP',
+                kind: 'slider' as const,
+                required: true,
+                prompt: `你估计自己${higher ? '高' : '低'}多少个百分点？`,
+                min: 1,
+                max,
+                step: 1,
+                minLabel: '1 个百分点',
+                maxLabel: `${max} 个百分点`,
+                valueSuffix: ' 个百分点',
+                visibleWhen: { itemId: SELF_ACCURACY_COMPARISON, value: direction },
+              };
+            }),
+            ...block.questions.filter((question) => question.id !== 'MID_ACC_SELF'),
+          ],
+        }
+      : block,
+  ),
+});
 export const QUESTIONNAIRE_INSTRUMENTS = [
   LEGACY_010_QUESTIONNAIRE_INSTRUMENT,
   LEGACY_QUESTIONNAIRE_INSTRUMENT,
@@ -90,6 +136,7 @@ export const QUESTIONNAIRE_INSTRUMENTS = [
   POST_TASK_QUESTIONNAIRE_V3,
   POST_TASK_QUESTIONNAIRE_V4,
   POST_TASK_QUESTIONNAIRE_V5,
+  POST_TASK_QUESTIONNAIRE_V6,
   QUESTIONNAIRE_INSTRUMENT,
 ];
 

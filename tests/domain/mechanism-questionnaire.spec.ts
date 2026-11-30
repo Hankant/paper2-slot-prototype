@@ -2,11 +2,20 @@ import { expect, it } from 'vitest';
 import {
   QUESTIONNAIRE_INSTRUMENT as instrument,
   POST_TASK_QUESTIONNAIRE_V5,
+  POST_TASK_QUESTIONNAIRE_V6,
   getQuestionnaireInstrument,
 } from '../../src/domain/questionnaire-instrument-demo.js';
-import { answerError } from '../../src/domain/questionnaire-validation.js';
 import {
-  AI_VERSIONS, AI_VERSION_ORDER_COUNT, aiVersionForRound, aiVersionHitCount, aiVersionSchedule,
+  answerError,
+  validateQuestionnaireSubmission,
+} from '../../src/domain/questionnaire-validation.js';
+import type { QuestionnaireBlockPayload } from '../../src/domain/questionnaire.js';
+import {
+  AI_VERSIONS,
+  AI_VERSION_ORDER_COUNT,
+  aiVersionForRound,
+  aiVersionHitCount,
+  aiVersionSchedule,
 } from '../../src/domain/ai-versions.js';
 import {
   createMechanismExperimentPlan,
@@ -24,7 +33,9 @@ it('allocates each four-round AI version and reaches its exact rate across every
   expect(orders.size).toBe(6);
   for (const start of [0, 25, 50])
     for (const version of AI_VERSIONS) {
-      const hits = Array.from({ length: 25 }, (_, index) => aiVersionHitCount(version, start + index));
+      const hits = Array.from({ length: 25 }, (_, index) =>
+        aiVersionHitCount(version, start + index),
+      );
       expect(hits.reduce((total, hit) => total + hit, 0)).toBe(version.percent);
     }
 });
@@ -35,8 +46,12 @@ it('derives all six ordered pairs and assigns the original accuracy scripts per 
     const schedule = aiVersionSchedule(`seed:${pair},8,14`, true);
     expect(schedule).toHaveLength(2);
     expect(schedule[0]?.version.id).not.toBe(schedule[1]?.version.id);
-    expect(schedule.map(({ version, hitCount }) => hitCount ===
-      aiVersionHitCount(version, version === schedule[0]?.version ? 8 : 14))).toEqual([true, true]);
+    expect(
+      schedule.map(
+        ({ version, hitCount }) =>
+          hitCount === aiVersionHitCount(version, version === schedule[0]?.version ? 8 : 14),
+      ),
+    ).toEqual([true, true]);
     orders.add(schedule.map(({ version }) => version.id).join(','));
   }
   expect(orders.size).toBe(6);
@@ -54,14 +69,57 @@ it('accepts numeric post-task answers and preserves historical missing options',
     expect(answerError(q, 8)).not.toBeNull();
   }
   const acc = instrument.blocks.find((b) => b.id === 'mid-performance-beliefs')!;
-  expect(answerError(acc.questions[1]!, 61)).toBeNull();
-  expect(answerError(acc.questions[1]!, 'unable_to_estimate')).not.toBeNull();
+  const aiEstimate = acc.questions.find((q) => q.id === 'MID_ACC_AI')!;
+  expect(answerError(aiEstimate, 61)).toBeNull();
+  expect(answerError(aiEstimate, 'unable_to_estimate')).not.toBeNull();
   expect(answerError(acc.questions[0]!, 'unable_to_estimate')).not.toBeNull();
   const historical = getQuestionnaireInstrument(POST_TASK_QUESTIONNAIRE_V5.version);
-  expect(answerError(historical.blocks.find((b) => b.id === 'mid-flc')!.questions[0]!, 'not_applicable')).toBeNull();
-  expect(answerError(historical.blocks.find((b) => b.id === 'mid-performance-beliefs')!.questions[1]!, 'unable_to_estimate')).toBeNull();
+  expect(
+    answerError(historical.blocks.find((b) => b.id === 'mid-flc')!.questions[0]!, 'not_applicable'),
+  ).toBeNull();
+  expect(
+    answerError(
+      historical.blocks.find((b) => b.id === 'mid-performance-beliefs')!.questions[1]!,
+      'unable_to_estimate',
+    ),
+  ).toBeNull();
   expect(getQuestionnaireInstrument('demo-questionnaire-0.1.2').blocks).toHaveLength(6);
   expect(() => getQuestionnaireInstrument('unpublished')).toThrow();
+});
+
+it('requires a bounded difference only for higher and lower comparisons', () => {
+  const block = instrument.blocks.find((b) => b.id === 'mid-performance-beliefs')!;
+  const itemIds = block.questions.map((q) => q.id);
+  expect(itemIds).not.toContain('MID_ACC_SELF');
+  const previous = getQuestionnaireInstrument(POST_TASK_QUESTIONNAIRE_V6.version);
+  expect(previous.blocks.find((b) => b.id === block.id)!.questions.map((q) => q.id)).toEqual([
+    'MID_ACC_SELF',
+    'MID_ACC_AI',
+  ]);
+  const submit = (direction: string, higher: number | null, lower: number | null) => {
+    const values = [direction, higher, lower, 60];
+    const payload: QuestionnaireBlockPayload = {
+      block_id: block.id,
+      instrument_version: instrument.version,
+      wording_profile: instrument.wordingProfile,
+      position: block.position,
+      item_order: itemIds,
+      responses: itemIds.map((item_id, index) => {
+        const value = values[index] ?? null;
+        return { item_id, value, skipped: value === null, response_ms: 0 };
+      }),
+    };
+    validateQuestionnaireSubmission(instrument, payload);
+  };
+  expect(() => submit('higher', 54, null)).not.toThrow();
+  expect(() => submit('lower', null, 46)).not.toThrow();
+  expect(() => submit('about_same', null, null)).not.toThrow();
+  expect(() => submit('not_credible', null, null)).not.toThrow();
+  expect(() => submit('higher', null, null)).toThrow();
+  expect(() => submit('higher', 55, null)).toThrow();
+  expect(() => submit('lower', null, 47)).toThrow();
+  expect(() => submit('lower', 8, 5)).toThrow();
+  expect(() => submit('not_credible', 3, null)).toThrow();
 });
 
 it('freezes both mechanism block orders without changing the original plan or total formal rounds', () => {

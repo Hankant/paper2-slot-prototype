@@ -6,7 +6,7 @@ import type {
   QuestionnaireQuestion,
   QuestionnaireResponseValue,
 } from '../domain/questionnaire.js';
-import { blocksAt } from '../domain/questionnaire.js';
+import { blocksAt, isQuestionVisible } from '../domain/questionnaire.js';
 import {
   answerError,
   validateQuestionnaireSubmission,
@@ -43,7 +43,7 @@ function renderScale(question: Extract<QuestionnaireQuestion, { kind: 'slider' |
   return `<div class="questionnaire-likert"><span>${question.minLabel}</span><div class="questionnaire-likert-options">${values.map((value) => `<label><input type="radio" name="${question.id}" value="${value}" data-question-id="${question.id}" aria-label="${value}，${question.prompt}"><b>${value}</b></label>`).join('')}</div><span>${question.maxLabel}</span></div>${special}`;
 }
 
-function renderQuestion(question: QuestionnaireQuestion, index: number): string {
+function renderQuestion(question: QuestionnaireQuestion, number?: number): string {
   let control = '';
   if (question.kind === 'single_choice') {
     control = `<div class="questionnaire-choices">${question.options.map((option) => `<label><input type="radio" name="${question.id}" value="${option.value}" data-question-id="${question.id}"><span>${option.label}</span></label>`).join('')}</div>`;
@@ -55,7 +55,8 @@ function renderQuestion(question: QuestionnaireQuestion, index: number): string 
       ? `<textarea ${common} rows="4"></textarea>`
       : `<input type="text" ${common}>`;
   }
-  return `<fieldset class="questionnaire-item" data-item-id="${question.id}"><legend><span>${String(index + 1).padStart(2, '0')}</span>${question.prompt}${question.required ? '<em>必答</em>' : '<em>选答</em>'}</legend>${question.help ? `<p>${question.help}</p>` : ''}${control}<div class="questionnaire-item-error" role="alert"></div></fieldset>`;
+  const label = number === undefined ? '' : `<span>${String(number).padStart(2, '0')}</span>`;
+  return `<fieldset class="questionnaire-item" data-item-id="${question.id}"${question.visibleWhen ? ' hidden' : ''}><legend>${label}${question.prompt}${question.required ? '<em>必答</em>' : '<em>选答</em>'}</legend>${question.help ? `<p>${question.help}</p>` : ''}${control}<div class="questionnaire-item-error" role="alert"></div></fieldset>`;
 }
 
 async function mountBlock(
@@ -110,7 +111,8 @@ async function mountBlock(
   let reviewingSince: number | null = null;
   let reviewTime = 0;
   const elapsed = () =>
-    (draft?.elapsed ?? 0) + Math.round((reviewingSince ?? performance.now()) - shownAt - reviewTime);
+    (draft?.elapsed ?? 0) +
+    Math.round((reviewingSince ?? performance.now()) - shownAt - reviewTime);
   const answeredAt = new Map<string, number>(Object.entries(draft?.times ?? {}));
   const values = new Map<string, QuestionnaireResponseValue>(Object.entries(draft?.values ?? {}));
   const errors = new Map<string, number>(Object.entries(draft?.errors ?? {}));
@@ -137,7 +139,13 @@ async function mountBlock(
   overlay.className = 'questionnaire-overlay';
   overlay.dataset.blockId = block.id;
   overlay.setAttribute('aria-label', instrument.title);
-  overlay.innerHTML = `<div class="questionnaire-shell"><header><a class="wordmark" href="./index.html"><span class="brand-mark">p.</span> PREDICTION LAB</a><span>研究问卷</span></header><main><p class="eyebrow">${block.eyebrow}</p><h1>${block.title}</h1>${block.intro ? `<p class="questionnaire-intro">${block.intro}</p>` : ''}<form novalidate><div class="questionnaire-items">${questions.map(renderQuestion).join('')}</div><p class="questionnaire-form-error" role="alert"></p><button type="submit" class="primary">${block.submitLabel}<span>→</span></button></form></main><footer>题项版本 ${instrument.version} · ${instrument.wordingProfile}</footer></div>`;
+  let questionNumber = 0;
+  const items = questions
+    .map((question) =>
+      renderQuestion(question, question.visibleWhen ? undefined : ++questionNumber),
+    )
+    .join('');
+  overlay.innerHTML = `<div class="questionnaire-shell"><header><a class="wordmark" href="./index.html"><span class="brand-mark">p.</span> PREDICTION LAB</a><span>研究问卷</span></header><main><p class="eyebrow">${block.eyebrow}</p><h1>${block.title}</h1>${block.intro ? `<p class="questionnaire-intro">${block.intro}</p>` : ''}<form novalidate><div class="questionnaire-items">${items}</div><p class="questionnaire-form-error" role="alert"></p><button type="submit" class="primary">${block.submitLabel}<span>→</span></button></form></main><footer>题项版本 ${instrument.version} · ${instrument.wordingProfile}</footer></div>`;
   root.append(overlay);
   const draftStatus = document.createElement('p');
   draftStatus.className = 'questionnaire-draft-status';
@@ -179,8 +187,6 @@ async function mountBlock(
       }
     };
   }
-  persist();
-  showDraftStatus();
   const onHide = () => persist();
   window.addEventListener('pagehide', onHide);
   document.addEventListener('visibilitychange', onHide);
@@ -202,6 +208,30 @@ async function mountBlock(
           ? String(value) + (q.valueSuffix ?? '')
           : (q.specialOptions?.find((o) => o.value === value)?.label ?? '尚未作答');
   }
+  const followUps = questions
+    .filter((question) => question.visibleWhen)
+    .map((question) => ({
+      question,
+      item: requireElement(overlay, `[data-item-id="${question.id}"]`),
+    }));
+  const visible = (question: QuestionnaireQuestion) =>
+    isQuestionVisible(question, (id) => values.get(id));
+  const syncFollowUps = () => {
+    for (const { question, item } of followUps) {
+      item.hidden = !visible(question);
+      if (!item.hidden) continue;
+      values.delete(question.id);
+      answeredAt.delete(question.id);
+      item.classList.remove('invalid');
+      requireElement(item, '.questionnaire-item-error').textContent = '';
+      const input = requireElement<HTMLInputElement>(item, 'input[type="range"]');
+      input.value = input.defaultValue;
+      requireElement(item, `[data-value-for="${question.id}"]`).textContent = '尚未作答';
+    }
+  };
+  syncFollowUps();
+  persist();
+  showDraftStatus();
   const lockAnswers = () => {
     overlay
       .querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input,textarea')
@@ -214,6 +244,7 @@ async function mountBlock(
   const setValue = (id: string, value: QuestionnaireResponseValue): void => {
     values.set(id, value);
     answeredAt.set(id, Math.max(0, elapsed()));
+    syncFollowUps();
     persist();
     showDraftStatus();
     requireElement<HTMLElement>(overlay, `[data-item-id="${id}"]`).classList.remove('invalid');
@@ -260,6 +291,7 @@ async function mountBlock(
       void (async () => {
         let valid = true;
         for (const question of questions) {
+          if (!visible(question)) continue;
           const item = requireElement<HTMLElement>(overlay, `[data-item-id="${question.id}"]`);
           const error = requireElement<HTMLElement>(item, '.questionnaire-item-error');
           const value = values.get(question.id);
@@ -310,7 +342,7 @@ async function mountBlock(
                 item_id: question.id,
                 value: skipped ? null : (value ?? null),
                 skipped,
-                response_ms: answeredAt.get(question.id) ?? elapsed(),
+                response_ms: visible(question) ? (answeredAt.get(question.id) ?? elapsed()) : 0,
               };
             }),
           };

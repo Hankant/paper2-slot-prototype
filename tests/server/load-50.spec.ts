@@ -14,6 +14,7 @@ import { ImmersiveRun } from '../../src/experiment/immersive-run.js';
 import { RunOrchestrator } from '../../src/experiment/run-orchestrator.js';
 import { COLLECTION_MATERIAL } from '../../src/domain/collection-materials.js';
 import { CONTRACT_VERSION, CLIENT_VERSION, type EntryCredential } from '@contracts';
+import { syntheticResponses } from '../helpers/synthetic-questionnaire.js';
 
 it.skipIf(process.env.RUN_LOAD !== '1')(
   '50 isolated participants complete and survive restart',
@@ -152,17 +153,7 @@ it.skipIf(process.env.RUN_LOAD !== '1')(
                   instrument_version: instrument.version,
                   wording_profile: instrument.wordingProfile,
                   item_order: block.questions.map((q) => q.id),
-                  responses: block.questions.map((q) => ({
-                    item_id: q.id,
-                    value:
-                      q.kind === 'single_choice'
-                        ? (q.correctAnswer ?? q.options[0]!.value)
-                        : q.kind === 'text'
-                          ? `synthetic-${participant}`
-                          : (q.specialOptions?.[0]?.value ?? q.min),
-                    skipped: false,
-                    response_ms: 100,
-                  })),
+                  responses: syntheticResponses(block, `synthetic-${participant}`),
                 });
               }
             } else {
