@@ -2,35 +2,105 @@ type Point = { x: number; y: number };
 // The same run spans the eight rounds. Never share a position with another participant.
 const placements = new WeakMap<object, Point>();
 
-export function enableOrbDrag(orb: HTMLButtonElement, bubble: HTMLButtonElement, run: object) {
+export interface OrbDragHooks {
+  readonly tip?: HTMLElement;
+  readonly onDragStart?: () => void;
+  readonly onDragEnd?: (moved: boolean) => void;
+}
+
+export function enableOrbDrag(
+  orb: HTMLButtonElement,
+  bubble: HTMLButtonElement,
+  run: object,
+  hooks: OrbDragHooks = {},
+) {
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
   let drag: { id: number; start: Point; origin: Point } | undefined;
   let moved = false;
   let frame = 0;
 
-  function syncBubble(orbPos: Point, orbSize: number): void {
-    if (bubble.hidden) return;
+  function currentOrbPosition(): { pos: Point; size: number } {
+    const size = orb.offsetWidth || 64;
+    const x = parseFloat(orb.style.left);
+    const y = parseFloat(orb.style.top);
+    if (Number.isFinite(x) && Number.isFinite(y)) return { pos: { x, y }, size };
+    const rect = orb.getBoundingClientRect();
+    return { pos: { x: rect.left, y: rect.top }, size };
+  }
+
+  function syncTip(orbPos: Point, orbSize: number): void {
+    const tip = hooks.tip;
+    if (!tip || tip.hidden) return;
     const margin = 10;
-    const gap = 8;
+    const gap = 10;
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
-    const bw = bubble.offsetWidth || 120;
-    const bh = bubble.offsetHeight || 44;
-    // Align horizontally to the orb's right edge when docked on the right, or centered otherwise, clamped inside viewport.
-    const preferRightEdge = orbPos.x + orbSize / 2 > vw / 2;
-    const rawX = preferRightEdge ? orbPos.x + orbSize - bw : orbPos.x;
-    const bx = Math.max(margin, Math.min(rawX, vw - bw - margin));
-    // Place directly below the orb; flip above if near the bottom edge.
-    const belowY = orbPos.y + orbSize + gap;
-    const aboveY = orbPos.y - bh - gap;
-    const by =
-      belowY + bh <= vh - margin
-        ? belowY
-        : Math.max(margin, Math.min(aboveY, vh - bh - margin));
-    bubble.style.left = bx + 'px';
-    bubble.style.top = by + 'px';
-    bubble.dataset.side = by < orbPos.y ? 'above' : 'below';
+    const tw = tip.offsetWidth || 168;
+    const th = tip.offsetHeight || 38;
+    const onRightHalf = orbPos.x + orbSize / 2 > vw / 2;
+    const clampY = (y: number) => Math.max(margin, Math.min(y, vh - th - margin));
+
+    if (onRightHalf && orbPos.x - tw - gap >= margin) {
+      tip.style.left = orbPos.x - tw - gap + 'px';
+      tip.style.top = clampY(orbPos.y + (orbSize - th) / 2) + 'px';
+      tip.dataset.placement = 'left';
+      return;
+    }
+    if (!onRightHalf && orbPos.x + orbSize + gap + tw <= vw - margin) {
+      tip.style.left = orbPos.x + orbSize + gap + 'px';
+      tip.style.top = clampY(orbPos.y + (orbSize - th) / 2) + 'px';
+      tip.dataset.placement = 'right';
+      return;
+    }
+    const rawX = onRightHalf ? orbPos.x + orbSize - tw : orbPos.x;
+    const tx = Math.max(margin, Math.min(rawX, vw - tw - margin));
+    const aboveY = orbPos.y - th - gap;
+    if (aboveY >= margin && bubble.dataset.side !== 'above') {
+      tip.style.left = tx + 'px';
+      tip.style.top = aboveY + 'px';
+      tip.dataset.placement = 'above';
+    } else {
+      const belowBase =
+        bubble.dataset.side === 'below' && !bubble.hidden
+          ? (parseFloat(bubble.style.top) || orbPos.y + orbSize) + (bubble.offsetHeight || 44) + 6
+          : orbPos.y + orbSize + gap;
+      tip.style.left = tx + 'px';
+      tip.style.top = clampY(belowBase) + 'px';
+      tip.dataset.placement = 'below';
+    }
+  }
+
+  function syncBubble(orbPos: Point, orbSize: number): void {
+    if (!bubble.hidden) {
+      const margin = 10;
+      const gap = 8;
+      const vw = document.documentElement.clientWidth;
+      const vh = window.innerHeight;
+      const bw = bubble.offsetWidth || 120;
+      const bh = bubble.offsetHeight || 44;
+      // Align horizontally to the orb's right edge when docked on the right, or centered otherwise, clamped inside viewport.
+      const preferRightEdge = orbPos.x + orbSize / 2 > vw / 2;
+      const rawX = preferRightEdge ? orbPos.x + orbSize - bw : orbPos.x;
+      const bx = Math.max(margin, Math.min(rawX, vw - bw - margin));
+      // Place directly below the orb; flip above if near the bottom edge.
+      const belowY = orbPos.y + orbSize + gap;
+      const aboveY = orbPos.y - bh - gap;
+      const by =
+        belowY + bh <= vh - margin
+          ? belowY
+          : Math.max(margin, Math.min(aboveY, vh - bh - margin));
+      bubble.style.left = bx + 'px';
+      bubble.style.top = by + 'px';
+      bubble.dataset.side = by < orbPos.y ? 'above' : 'below';
+    }
+    syncTip(orbPos, orbSize);
+  }
+
+  function syncOverlays(): void {
+    if (orb.hidden) return;
+    const { pos, size } = currentOrbPosition();
+    syncBubble(pos, size);
   }
 
   function defaultSidePoint(size: number): Point {
@@ -127,6 +197,7 @@ export function enableOrbDrag(orb: HTMLButtonElement, bubble: HTMLButtonElement,
       const dx = e.clientX - drag.start.x;
       const dy = e.clientY - drag.start.y;
       if (!moved && Math.hypot(dx, dy) < 6) return;
+      if (!moved) hooks.onDragStart?.();
       moved = true;
       orb.classList.add('detached', 'dragging');
       position({ x: drag.origin.x + dx, y: drag.origin.y + dy }, false);
@@ -136,8 +207,9 @@ export function enableOrbDrag(orb: HTMLButtonElement, bubble: HTMLButtonElement,
   function finish(e: PointerEvent): void {
     if (!drag || drag.id !== e.pointerId) return;
     const { origin, start } = drag;
+    const wasMoved = moved;
     drag = undefined;
-    if (!moved) return;
+    if (!wasMoved) return;
     orb.classList.remove('dragging');
     if (e.type === 'pointerup') {
       placements.set(
@@ -153,6 +225,7 @@ export function enableOrbDrag(orb: HTMLButtonElement, bubble: HTMLButtonElement,
     } else {
       place();
     }
+    hooks.onDragEnd?.(e.type === 'pointerup');
   }
   orb.addEventListener('pointerup', finish, { signal });
   orb.addEventListener('pointercancel', finish, { signal });
@@ -169,6 +242,7 @@ export function enableOrbDrag(orb: HTMLButtonElement, bubble: HTMLButtonElement,
   );
   return {
     restore: place,
+    syncOverlays,
     dispose() {
       cancelAnimationFrame(frame);
       lifecycle.abort();

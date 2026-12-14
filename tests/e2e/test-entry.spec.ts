@@ -29,21 +29,33 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await expect(page.locator('.recommendation-line h1')).toHaveText(/AI 建议选机器 [ABC]/);
   await expect(page.locator('.orb-bubble')).toContainText('点击查看AI分析');
   await expect(page.locator('.advice-orb')).toBeVisible();
+  // Desktop-pet speech tip pops out automatically shortly after docking.
+  const petTip = page.locator('.orb-pet-tip');
+  await expect(petTip).toBeVisible({ timeout: 4000 });
+  await expect(petTip).toContainText(/试拉|正式轮|不一定对/);
   const sideLayout = await page.evaluate(() => {
     const line = document.querySelector('.recommendation-line')!.getBoundingClientRect();
     const orb = document.querySelector('.advice-orb')!;
     const orbRect = orb.getBoundingClientRect();
+    const tip = document.querySelector('.orb-pet-tip')!;
     return {
       lineHeight: line.height,
       orbPosition: getComputedStyle(orb).position,
       onRightSide: orbRect.left > window.innerWidth * 0.5,
+      tipPointerEvents: getComputedStyle(tip).pointerEvents,
     };
   });
-  expect(sideLayout).toEqual({ lineHeight: 0, orbPosition: 'fixed', onRightSide: true });
+  expect(sideLayout).toEqual({
+    lineHeight: 0,
+    orbPosition: 'fixed',
+    onRightSide: true,
+    tipPointerEvents: 'none',
+  });
   await page.screenshot({ path: 'artifacts/qa/orb-side-1280.png', fullPage: false });
 
-  // Clicking the orb reopens the dialog and allows Escape to close on revisit.
+  // Clicking the orb hides the pet tip, reopens the dialog, and allows Escape to close on revisit.
   await page.locator('.advice-orb').click();
+  await expect(petTip).toBeHidden();
   await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.assistant-dialog')).toBeHidden();
@@ -97,9 +109,11 @@ test('AI orb auto-opens mandatory analysis each round, then docks and preserves 
   await expect(orb).toBeInViewport({ ratio: 1 });
   await expect(orb.locator('.orb-badge')).toBeHidden();
   await expect(page.locator('.orb-bubble')).toContainText('点击查看AI分析');
+  await expect(page.locator('.orb-pet-tip')).toBeVisible({ timeout: 4000 });
   await page.screenshot({ path: 'artifacts/qa/orb-side-390.png', fullPage: false });
 
   await page.locator('[data-machine="B"] .machine-select').click();
+  await expect(page.locator('.orb-pet-tip')).toContainText(/机器 B|不一定对/);
   await page.locator('.orb-bubble').click();
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.answer-text')).toHaveCount(2);

@@ -458,6 +458,7 @@ export function mountImmersive(
     }
     requireElement<HTMLButtonElement>(cabinet, '.machine-select').onclick = () => {
       if (!canSelectMachine()) return;
+      const previousSelection = selected;
       if (inlineAi && selected !== machine.machine_id) {
         choicePath.push(machine.machine_id);
         run.note('machine_selected_before_pull', {
@@ -467,6 +468,12 @@ export function mountImmersive(
       placeChip(machine.machine_id, activeMachine());
       selected = machine.machine_id;
       renderControls();
+      if (inlineAi && previousSelection !== machine.machine_id) {
+        adviceNotice?.react(
+          previousSelection ? 'machine_switched' : 'machine_selected',
+          machine.machine_id,
+        );
+      }
     };
     if (compact) {
       const labels = document.createElement('div');
@@ -782,6 +789,7 @@ export function mountImmersive(
       (!!resultDialog && run.stage === 'feedback' && !run.completed);
     if (inlineAi && run.stage !== 'feedback') {
       get('.decision-area').hidden = true;
+      adviceNotice?.setPhase({ hasSelection: Boolean(selected || run.independent) });
       get('.intro-copy').textContent = run.independent ? '机器 ' + run.independent + ' 已锁定。' :
         selected ? '已选机器 ' + selected + '。可以换台，拉杆后锁定。' :
         run.stage === 'prediction' ? '点按钮下注，拉杆前可换台。未下注时可免费试拉。' : '';
@@ -1175,6 +1183,7 @@ export function mountImmersive(
     run.note('free_pull_result', { machine, hit });
     get('#machine-status').textContent =
       `机器 ${machine} · ${hit ? '中奖了' : '未中奖'} · 免费试拉`;
+    if (inlineAi) adviceNotice?.react(hit ? 'free_pull_hit' : 'free_pull_miss', machine);
   }
 
   function showLockedConfidence(): void {
