@@ -2544,25 +2544,41 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
 .immediate-advice { overflow-x: clip; }
 .immediate-advice .intro {
   display: block;
-  padding: 14px 0 12px;
+  padding: 6px 0 8px;
   text-align: center;
 }
-.immediate-advice .intro:has(.advice-orb:not([hidden], .detached)) {
-  position: sticky;
-  top: max(0px, env(safe-area-inset-top));
-  z-index: 12;
-  pointer-events: none;
+.immediate-advice .recommendation-line {
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
 }
 .immediate-advice .intro h1 {
-  --orb-size: clamp(76px, 21vw, 104px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: clamp(16px, 4vw, 24px);
-  min-height: var(--orb-size);
-  font-size: clamp(20px, 5.3vw, 29px);
-  letter-spacing: 0;
+  --orb-size: 68px;
+  height: 0;
+  min-height: 0;
   margin: 0;
+  padding: 0;
+  line-height: 0;
+  font-size: 14px;
+  letter-spacing: 0;
+  overflow: visible;
+}
+.orb-loading {
+  position: fixed;
+  right: 16px;
+  top: 148px;
+  z-index: 149;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #93c6b1;
+  box-shadow: 0 4px 12px #164f3e18;
+  color: #104f40;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 .advice-orb, .orb-bubble, .retry-advice {
   pointer-events: auto;
@@ -2572,10 +2588,25 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   padding: 0;
   background: transparent;
 }
-.retry-advice { padding: 10px; text-decoration: underline; }
+.retry-advice {
+  position: fixed;
+  right: 16px;
+  top: 186px;
+  z-index: 150;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #93c6b1;
+  font-size: 12px;
+  text-decoration: underline;
+}
+/* Float on the side from the start without occupying a row in the main flow. */
 .advice-orb {
+  position: fixed;
+  right: 16px;
+  top: 220px;
+  z-index: 150;
   display: block;
-  flex: none;
   width: var(--orb-size);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -2584,13 +2615,7 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   -webkit-touch-callout: none;
   cursor: grab;
 }
-/* Only the ball floats above the cabinet, chip and lever. Native modal dialogs stay on top. */
-.advice-orb.detached {
-  position: fixed;
-  z-index: 150;
-}
 .advice-orb.dragging { cursor: grabbing; }
-.advice-orb.detached + .orb-bubble::before { display: none; }
 .advice-orb.dragging .orb-core {
   animation: none !important;
   box-shadow: 0 12px 24px #073b3566, 0 0 0 5px #2aba8c40;
@@ -2604,16 +2629,16 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   aspect-ratio: 1;
   flex: none;
   border-radius: 50%;
-  border: 3px solid #f7fffa;
+  border: 2.5px solid #f7fffa;
   background: radial-gradient(circle at 34% 21%, #67e3ba, #089273 44%, #045046 85%);
   box-shadow: inset 0 2px 5px #ffffff85, inset 0 -6px 12px #063b3399,
-    0 7px 14px #044c4036, 0 0 0 5px #2aba8c24;
+    0 7px 14px #044c4036, 0 0 0 4px #2aba8c24;
 }
 .orb-core svg { display: block; width: 96%; }
 .orb-core::before {
   content: '';
   position: absolute;
-  inset: -11px;
+  inset: -9px;
   border: 1.5px solid #30a88660;
   border-radius: 50%;
 }
@@ -2623,46 +2648,42 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   right: -2px;
   display: grid;
   place-items: center;
-  width: clamp(24px, 6vw, 29px);
+  width: 22px;
   aspect-ratio: 1;
   border: 2px solid #fff;
   border-radius: 50%;
   background: #e23c32;
-  font: 700 clamp(14px, 3.7vw, 17px)/1 system-ui, sans-serif;
+  font: 700 12px/1 system-ui, sans-serif;
   color: white;
   box-shadow: 0 2px 6px #9c251831;
 }
 .advice-orb.opened .orb-badge, .advice-orb.opened .orb-core::before { display: none; }
 .orb-bubble {
-  position: relative;
+  position: fixed;
+  z-index: 149;
   touch-action: manipulation;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
   border: 1px solid #93c6b1;
-  border-radius: 22px;
-  box-shadow: 0 4px 14px #164f3e13;
-  padding: 12px 22px;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px #164f3e1f;
+  padding: 7px 11px;
   line-height: 1.3;
+  text-align: left;
 }
-.orb-bubble::before {
-  position: absolute;
-  content: '';
-  left: -7px;
-  top: calc(50% - 7px);
-  width: 13px;
-  height: 13px;
-  background: inherit;
-  border-left: 1px solid #93c6b1;
-  border-bottom: 1px solid #93c6b1;
-  transform: rotate(45deg);
+.orb-recommendation {
+  display: block;
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
 }
-.orb-recommendation { display: block; font-weight: 750; white-space: nowrap; }
 .orb-caption {
-  margin-top: 5px;
+  margin-top: 3px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  font-size: 15px;
+  gap: 8px;
+  font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
   color: #076653;
@@ -2670,8 +2691,10 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
 .orb-name { color: #516760; font-weight: 500; }
 .orb-bubble:is(:hover,:focus-visible) { background: #ecfff7; }
 .immediate-advice .intro-copy {
-  margin: 7px auto 0;
-  font-size: 14px;
+  margin: 0 auto;
+  padding: 2px 10px;
+  font-size: 13px;
+  line-height: 1.4;
   width: fit-content;
   background: #f6f5f0;
   border-radius: 8px;
@@ -2683,22 +2706,22 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   .advice-orb:not(.opened) .orb-core::before {
     animation: orb-pulse 2.4s ease-out infinite;
   }
-  @keyframes orb-float { 50% { transform: translateY(-5px); } }
+  @keyframes orb-float { 50% { transform: translateY(-4px); } }
   @keyframes orb-pulse {
     from { opacity: 1; transform: scale(.93); }
-    to { opacity: 0; transform: scale(1.18); }
+    to { opacity: 0; transform: scale(1.16); }
   }
 }
 @media (max-width: 600px) {
-  .immediate-advice .intro { padding: 14px 0 9px; }
-  .orb-caption { font-size: 13px; gap: 9px; }
-  .orb-bubble { padding: 10px 14px; border-radius: 18px; }
-  .immediate-advice .intro-copy { font-size: 13px; }
+  .immediate-advice .intro { padding: 4px 0 6px; }
+  .immediate-advice .intro h1 { --orb-size: 56px; }
+  .orb-badge { width: 20px; font-size: 11px; }
+  .orb-recommendation { font-size: 12px; }
+  .orb-caption { font-size: 10.5px; gap: 6px; }
+  .orb-bubble { padding: 6px 9px; border-radius: 12px; }
+  .immediate-advice .intro-copy { font-size: 12px; }
 }
-@media (max-height: 500px) {
-  .immediate-advice .intro:has(.advice-orb:not([hidden])) { position: relative; }
-}
-.immediate-advice .source-performance-strip { margin-bottom: 16px; }
+.immediate-advice .source-performance-strip { margin-bottom: 12px; }
 .locked-confidence {
   margin: 0 auto;
   bottom: auto;
@@ -2732,8 +2755,9 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   @keyframes waiting-reels { to { transform: translateY(-50%); } }
 }
 @media (max-width: 360px) {
-  .immediate-advice .intro h1 { --orb-size: 72px; font-size: 18px; }
-  .orb-caption { font-size: 12px; gap: 6px; }
-  .orb-bubble { padding: 9px 10px; }
+  .immediate-advice .intro h1 { --orb-size: 50px; }
+  .orb-recommendation { font-size: 11.5px; }
+  .orb-caption { font-size: 10px; gap: 5px; }
+  .orb-bubble { padding: 5px 8px; }
   .locked-confidence .primary { padding: 10px; font-size: 14px; }
 }

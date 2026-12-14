@@ -23,6 +23,18 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await expect(page.locator('.start-wager')).toHaveCount(0);
   await expect(page.locator('.recommendation-line h1')).toHaveText(/AI 建议选机器 [ABC]/);
   await expect(page.locator('.advice-orb')).toBeVisible();
+  const sideLayout = await page.evaluate(() => {
+    const line = document.querySelector('.recommendation-line')!.getBoundingClientRect();
+    const orb = document.querySelector('.advice-orb')!;
+    const orbRect = orb.getBoundingClientRect();
+    return {
+      lineHeight: line.height,
+      orbPosition: getComputedStyle(orb).position,
+      onRightSide: orbRect.left > window.innerWidth * 0.5,
+    };
+  });
+  expect(sideLayout).toEqual({ lineHeight: 0, orbPosition: 'fixed', onRightSide: true });
+  await page.screenshot({ path: 'artifacts/qa/orb-side-1280.png', fullPage: false });
   await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
   await page.locator('.advice-orb').click();
   await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
@@ -59,6 +71,7 @@ test('AI orb opens the full conversation and preserves the pending bet', async (
   await expect(page.locator('#test-dock-expand')).toBeVisible();
   const orb = page.locator('.advice-orb');
   await expect(orb).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: 'artifacts/qa/orb-side-390.png', fullPage: false });
   const machine = await page.locator('.ai-recommended').getAttribute('data-machine');
   await expect(orb).toHaveAccessibleName(new RegExp('机器 ' + machine));
   await page.locator('[data-machine="B"] .machine-select').click();

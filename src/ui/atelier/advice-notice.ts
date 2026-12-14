@@ -30,7 +30,7 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
   <p class="intro-copy"></p>`;
   const orb = requireElement<HTMLButtonElement>(host, '.advice-orb');
   const bubble = requireElement<HTMLButtonElement>(host, '.orb-bubble');
-  const drag = enableOrbDrag(orb, run);
+  const drag = enableOrbDrag(orb, bubble, run);
   const caption = requireElement(host, '.orb-recommendation');
   const label = requireElement(host, '.orb-name');
   bubble.onclick = orb.onclick = () => {
@@ -50,9 +50,6 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
     lock() {
       bubble.hidden = orb.hidden = true;
       drag.dispose();
-      const title = requireElement(host, '.orb-loading');
-      title.textContent = caption.textContent;
-      title.hidden = false;
     },
     dispose: drag.dispose,
   };
