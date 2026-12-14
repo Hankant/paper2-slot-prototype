@@ -34,6 +34,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         admin: fileURLToPath(new URL('./src/ui/admin.html', import.meta.url)),
+        test: fileURLToPath(new URL('./src/ui/test.html', import.meta.url)),
         status: fileURLToPath(new URL('./src/ui/index.html', import.meta.url)),
         preview: fileURLToPath(new URL('./src/ui/preview.html', import.meta.url)),
         collect: fileURLToPath(new URL('./src/ui/collect.html', import.meta.url)),

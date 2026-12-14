@@ -72,7 +72,7 @@ if (action === 'start') {
         : String(settings.rewardPerPointCny),
   });
   process.stdout.write(
-    `本机采集试点：${baseUrl}/collect.html\n实验者控制后台：${baseUrl}/admin.html\n参与码与管理员密钥保存在 private/collection/local-settings.json；首次默认参与码 PAPER2-LOCAL。\n`,
+    `本机采集试点：${baseUrl}/collect.html\n实验者控制后台：${baseUrl}/admin.html\nTEST 自由预览：${baseUrl}/test.html\n参与码与管理员密钥保存在 private/collection/local-settings.json；首次默认参与码 PAPER2-LOCAL。\n`,
   );
   await import(new URL('../dist-server/main.js', import.meta.url).href);
 } else {

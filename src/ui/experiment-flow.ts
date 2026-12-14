@@ -19,6 +19,8 @@ export type ExperimentFlowStage = 'practice' | 'questionnaire' | 'formal' | 'com
 
 export interface ExperimentFlowOptions extends ImmersiveMountOptions {
   readonly onStageChange?: (stage: ExperimentFlowStage, label: string) => void;
+  readonly onNodeChange?: (nodeId: string) => void;
+  readonly signal?: AbortSignal;
 }
 
 /** The same flow renderer is used by preview and SQLite collection. */
@@ -39,12 +41,24 @@ export async function mountExperimentFlow(
   const orchestrator = new RunOrchestrator(run, plan);
   const chat = createScriptedChat((request) => run.authorizeChat(request));
   let dispose: (() => void) | undefined;
+  const aborted = () => options.signal?.aborted === true;
+  options.signal?.addEventListener(
+    'abort',
+    () => {
+      dispose?.();
+      dispose = undefined;
+    },
+    { once: true },
+  );
   await run.hydrateFeedbacks();
+  if (aborted()) return;
 
   async function safeRender(): Promise<void> {
+    if (aborted()) return;
     try {
       await render();
     } catch (error) {
+      if (aborted()) return;
       dispose?.();
       dispose = undefined;
       root.innerHTML =
@@ -56,6 +70,7 @@ export async function mountExperimentFlow(
     }
   }
   async function render(): Promise<void> {
+    if (aborted()) return;
     dispose?.();
     dispose = undefined;
     const module = orchestrator.nextModule();
@@ -93,6 +108,7 @@ export async function mountExperimentFlow(
           : '';
       root.innerHTML = `<main class="entry-main flow-completed"><p class="eyebrow">实验完成</p><h1>感谢完成本次任务</h1><p>${localPreview ? '离线预览已完成。' : '全部作答已确认保存。'}</p><h2>正式积分：${points}</h2>${rewardInfo}<p>研究结束说明：${humanReferenceDebrief}${aiLabelsDebrief}本次任务中的 AI 表现档位与建议输出由研究程序控制，并非由外部大语言模型实时生成。</p><button class="secondary download-record">下载全部记录 ↓</button><button class="primary restart">重新体验</button><p role="alert"></p></main>`;
       options.onStageChange?.('completed', '已完成实验');
+      options.onNodeChange?.('completed');
       const report = (e: unknown) => {
         requireElement(root, '[role="alert"]').textContent =
           e instanceof Error ? e.message : '操作失败';
@@ -131,10 +147,16 @@ export async function mountExperimentFlow(
             ? '中测问卷作答中'
             : '后测问卷作答中';
       options.onStageChange?.('questionnaire', qLabel);
+      const firstUnsent = blocks.find((b) => !run.hasQuestionnaireBlock(b.id));
+      if (firstUnsent) options.onNodeChange?.(`q:${firstUnsent.id}`);
       await mountQuestionnaireSequence(root, { ...instrument, blocks }, module.position, {
         draftSessionId: run.session.session_id,
         isSubmitted: (id) => run.hasQuestionnaireBlock(id),
-        submit: (payload) => run.submitQuestionnaireBlock(payload),
+        submit: async (payload) => {
+          await run.submitQuestionnaireBlock(payload);
+          const nextBlock = blocks.find((b) => !run.hasQuestionnaireBlock(b.id));
+          if (nextBlock) options.onNodeChange?.(`q:${nextBlock.id}`);
+        },
         ...(autoGuide ? {
           reviewGuide: async (host: HTMLElement) => {
             const { mountContinuousPractice } = await import('./continuous-practice-flow.js');
@@ -160,12 +182,15 @@ export async function mountExperimentFlow(
           },
         } : {}),
       });
+      if (aborted()) return;
       return safeRender();
     }
     const block = module.block;
     if (block.continuous_practice && block.block_kind === 'test') {
       if (!orchestrator.introduced(block)) await orchestrator.enter(block);
+      if (aborted()) return;
       options.onStageChange?.('practice', '试玩练习中');
+      options.onNodeChange?.(`practice:${block.block_id}`);
       const { mountContinuousPractice } = await import('./continuous-practice-flow.js');
       const attempts = trialIds(block).flatMap<PracticeAttempt>((id) => {
         const feedback = run.feedbacks.get(id);
@@ -206,6 +231,7 @@ export async function mountExperimentFlow(
           return feedback.final_correct;
         },
       });
+      if (aborted()) return;
       if (betting) await orchestrator.advance(block, true);
       return safeRender();
     }
@@ -238,14 +264,17 @@ export async function mountExperimentFlow(
     const target = orchestrator.currentTrialId(block);
     if (run.trialId !== target) await run.swapTrial(target);
     if (run.stage === 'feedback') await run.resumeFeedback();
+    if (aborted()) return;
     options.onStageChange?.(
       block.block_kind === 'test' ? 'practice' : 'formal',
       `${block.block_kind === 'test' ? '试玩' : '正式任务'} 第 ${run.trial.trial_index_in_block + 1}/${block.total_trials} 轮`,
     );
+    options.onNodeChange?.(`trial:${block.block_id}:${run.trial.trial_index_in_block}`);
     dispose = mountImmersive(run, chat, exportData, {
       ...options,
       ...(run.feedback ? { completedFeedback: run.feedback } : {}),
       onTrialCompleted: async () => {
+        if (aborted()) return;
         await orchestrator.advance(block);
         await render();
       },

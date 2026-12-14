@@ -1,0 +1,184 @@
+#paper2-test-dock {
+  position: sticky;
+  top: 0;
+  z-index: 2147483000;
+  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.test-dock {
+  background: #102822;
+  color: #edf6f2;
+  border-bottom: 1px solid #23493f;
+  box-shadow: 0 6px 24px rgba(10, 26, 22, 0.24);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.test-dock-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.test-dock-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  color: #8ee5c6;
+  background: rgba(142, 229, 198, 0.12);
+  border: 1px solid rgba(142, 229, 198, 0.28);
+  border-radius: 999px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+.test-dock-brand-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3be0a6;
+}
+
+.test-dock-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  padding: 2px;
+}
+
+.test-dock button,
+.test-dock select {
+  font: inherit;
+  font-size: 12.5px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef7f3;
+  padding: 5px 10px;
+  cursor: pointer;
+  line-height: 1.3;
+}
+
+.test-dock button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.17);
+  border-color: rgba(142, 229, 198, 0.45);
+}
+
+.test-dock button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.test-dock .test-dock-group button {
+  border: none;
+  background: transparent;
+  padding: 5px 9px;
+  color: #c8ded5;
+}
+
+.test-dock .test-dock-group button.active {
+  background: #1f6b57;
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.test-dock select {
+  background: #173830;
+  color: #f4fbf8;
+  max-width: 320px;
+  min-width: 190px;
+}
+
+.test-dock select option,
+.test-dock select optgroup {
+  background: #122c26;
+  color: #eef7f3;
+}
+
+.test-dock-spacer {
+  flex: 1;
+  min-width: 4px;
+}
+
+.test-dock-shortcuts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.test-dock-shortcuts button {
+  padding: 3px 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #d2e6de;
+}
+
+.test-dock-shortcuts button.active {
+  background: #8ee5c6;
+  border-color: #8ee5c6;
+  color: #0e2821;
+  font-weight: 700;
+}
+
+.test-dock-meta {
+  font-size: 11.5px;
+  color: #9ec0b3;
+  white-space: nowrap;
+}
+
+.test-dock-collapsed {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #2b6454;
+  background: rgba(16, 40, 34, 0.94);
+  color: #b8f1dc;
+  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+  cursor: pointer;
+}
+
+.test-dock-collapsed:hover {
+  background: #1a493c;
+}
+
+.test-dock-loading {
+  font-size: 12px;
+  color: #f9d98c;
+}
+
+@media (max-width: 720px) {
+  .test-dock {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .test-dock select {
+    flex: 1;
+    min-width: 140px;
+    max-width: 100%;
+  }
+  .test-dock-meta {
+    display: none;
+  }
+}

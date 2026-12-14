@@ -298,6 +298,7 @@ function render() {
         </div>
       </div>
       <div class="header-controls">
+        <a class="button-link" href="/test.html" target="_blank" rel="noopener">TEST 自由预览 ↗</a>
         <label class="auto-refresh-toggle"><input id="auto-refresh" type="checkbox" ${autoRefreshEnabled ? 'checked' : ''}> 自动刷新 (5s)</label>
         <button id="refresh-top" class="primary">立即刷新</button>
         <button id="logout">退出</button>

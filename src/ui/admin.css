@@ -110,9 +110,27 @@ button {
     background 0.15s ease,
     border-color 0.15s ease;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled),
+a.button-link:hover {
   background: #edf5ef;
   border-color: #93b3a3;
+}
+a.button-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #165947;
+  background: #e9f6f0;
+  border: 1px solid #a8d4c2;
+  border-radius: 8px;
+  padding: 8px 12px;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 button.primary {
   background: #1d5849;
