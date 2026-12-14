@@ -62,7 +62,7 @@ export class ChatPanel {
     this.dialog.setAttribute('aria-label', displayName + '对话');
     this.dialog.innerHTML = `<div class="chat-shell">
       <header class="chat-header"><div class="assistant-brand">${spark}<div>${displayName}<small>本轮独立会话</small></div></div><button class="chat-close" aria-label="收起对话">✕</button></header>
-      <div class="chat-context"><span>第 ${run.trial.trial_index_in_block + 1} 轮</span><span>你的独立预测 <b>机器 ${run.independent}</b></span>${branded ? '' : '<span class="script-label">模拟助手</span>'}</div>
+      <div class="chat-context"><span>第 ${run.trial.trial_index_in_block + 1} 轮</span>${run.trial.advice_timing === 'before_choice' ? '<span>先看建议，再选机器</span>' : `<span>你的独立预测 <b>机器 ${run.independent}</b></span>`}${branded ? '' : '<span class="script-label">模拟助手</span>'}</div>
       <div class="conversation"><div class="chat-welcome">${spark}<h2>一起看看这一轮。</h2><p>向助手请求建议，再由你确认最终预测。</p></div><div class="messages"></div></div>
       <button class="scroll-latest" hidden>回到最新消息 ↓</button>
       <div class="chat-controls"><p class="chat-status" role="status"></p><button class="resume-chat" hidden>继续读取同一回答</button>

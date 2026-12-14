@@ -8,8 +8,20 @@ export const DIRECT_GUIDE_PLAN_VERSION = 'flow-mechanism-direct-guide-v8';
 export const THREE_AI_VERSIONS_PLAN = 'flow-mechanism-three-ai-versions-v9';
 export const PAIRED_AI_VERSIONS_PLAN = 'flow-mechanism-paired-ai-versions-v10';
 
+export const AI_FIRST_PLAN = 'flow-mechanism-paired-ai-first-v11';
+export const SELF_FIRST_PLAN = 'flow-mechanism-paired-self-first-v12';
+
+/** Same eight-round material and score display, differing in advice timing. */
+export function isOrderComparisonPlan(version?: string): boolean {
+  return version === SELF_FIRST_PLAN || version === AI_FIRST_PLAN;
+}
+
+export function isPairedPlan(version?: string): boolean {
+  return version === PAIRED_AI_VERSIONS_PLAN || isOrderComparisonPlan(version);
+}
+
 export function hasScheduledAiVersions(version?: string): boolean {
-  return version === THREE_AI_VERSIONS_PLAN || version === PAIRED_AI_VERSIONS_PLAN;
+  return version === THREE_AI_VERSIONS_PLAN || isPairedPlan(version);
 }
 
 export function usesDirectGuide(version?: string): boolean {
@@ -79,7 +91,7 @@ export const experimentPlanSchema = z
       });
     if (hasScheduledAiVersions(plan.version)) {
       const formal = blocks.filter((block) => block.block_kind === 'formal');
-      const rounds = plan.version === PAIRED_AI_VERSIONS_PLAN
+      const rounds = isPairedPlan(plan.version)
         ? PAIRED_AI_FORMAL_ROUNDS
         : AI_VERSION_FORMAL_ROUNDS;
       if (formal.length !== 1 || formal[0]?.total_trials !== rounds) {

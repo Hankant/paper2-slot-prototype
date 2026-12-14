@@ -205,7 +205,8 @@ export interface TrialFeedback {
   readonly points_awarded: number;
   readonly scoring_version: SemverTag;
   /** Independent vs final prediction correctness, separately tracked. */
-  readonly independent_correct: boolean;
+  /** No independent response exists when advice precedes the first selection. */
+  readonly independent_correct: boolean | null;
   readonly final_correct: boolean;
   /** Events required by TrialService to release this payload. */
   readonly required_event_types: ReadonlyArray<ExperimentEventType>;

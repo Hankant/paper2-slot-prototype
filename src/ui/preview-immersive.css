@@ -2444,3 +2444,100 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   display: flex;
   flex-direction: column;
 }
+/* Keep the suggestion and three controls together when the dialog closes. */
+.order-comparison .formal-score-card.with-chip-stack {
+  position: static;
+  margin: 12px 0 0;
+  padding-block: 9px;
+}
+.order-comparison .intro {
+  padding: 14px 0;
+}
+.order-comparison .intro .eyebrow,
+.order-comparison .round-note {
+  display: none;
+}
+.order-comparison .intro h1 {
+  font-size: clamp(22px, 3vw, 32px);
+  margin-bottom: 4px;
+}
+.order-comparison .source-performance-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.order-comparison .source-performance-strip > div {
+  min-width: 0;
+}
+.order-comparison .progress {
+  margin: 14px 0;
+}
+@media (max-width: 760px) {
+  .order-comparison .topbar { height: 56px; }
+  .order-comparison .source-performance-strip { gap: 6px; padding: 6px; }
+  .order-comparison .source-performance-strip > div { padding: 8px; flex-wrap: wrap; }
+  .order-comparison .source-performance-explanation { font-size: 11px; line-height: 1.4; }
+}
+.separated-results .result-round {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.separated-results h2 {
+  color: var(--ink);
+  margin-bottom: 16px;
+}
+.prediction-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5em 4.5em;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  font-size: clamp(14px, 3.8vw, 16px);
+  text-align: left;
+}
+.prediction-result .hit-description {
+  justify-self: end;
+  border-radius: 20px;
+  padding: 4px 0;
+  min-width: 4.5em;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #525e58;
+  background: #eeefeb;
+}
+.prediction-result[data-hit='true'] .hit-description {
+  color: #155b43;
+  background: #dff2e8;
+}
+.separated-results .round-result-score {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  margin: 6px 0 0;
+  padding: 12px 16px;
+  background: #edf4ee;
+  color: var(--green);
+  border-radius: 12px;
+  font-size: 14px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.separated-results .round-result-score strong {
+  grid-area: 1 / 2 / 3 / 3;
+  font-size: clamp(23px, 5vw, 28px);
+}
+.separated-results .round-result-score span:last-child {
+  font-size: 13px;
+  color: var(--muted);
+}
+.separated-results #round-result-status {
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+@media (max-height: 480px) {
+  .separated-results { padding-block: 12px; }
+  .separated-results h2 { font-size: 22px; margin-bottom: 6px; }
+  .prediction-result { padding-block: 5px; }
+  .separated-results #round-result-status { margin-top: 8px; }
+}

@@ -1,7 +1,9 @@
 import { winnerIndexForDraw } from '../domain/machine-outcomes.js';
 import { AI_VERSION_ROUNDS, aiVersionById } from '../domain/ai-versions.js';
 import { bindLeverPull, slotCabinet } from './atelier/slot-cabinet.js';
+import { displayPredictions } from './atelier/round-result.js';
 import {
+  isOrderComparisonPlan,
   isBettingPlan,
   hasFreePulls,
   hasScheduledAiVersions,
@@ -72,6 +74,9 @@ export function mountImmersive(
   const betting = isBettingPlan(planVersion);
   const freePullMode = !practice && hasFreePulls(planVersion);
   const requiredAdvice = !practice && requiresAdvice(planVersion);
+  const aiFirst = !practice && run.trial.advice_timing === 'before_choice';
+  const comparisonPlan = !practice && isOrderComparisonPlan(planVersion);
+  const firstStage = aiFirst ? 'source' : 'prediction';
   const usesFixedChips = hasScheduledAiVersions(planVersion);
   const humanReferenceRate = run.trial.performance_reference.human_average_hit_rate;
   const aiVersion =
@@ -80,14 +85,15 @@ export function mountImmersive(
       : undefined;
   const humanReferenceDescription =
     freePullMode && humanReferenceRate === SCRIPTED_HUMAN_REFERENCE_RATE
-      ? `在我们之前的实验中，人类参与者的平均命中率为 ${percent(humanReferenceRate)}。`
+      ? comparisonPlan ? '供比较的设定值，与个人成绩分开。' : `在我们之前的实验中，人类参与者的平均命中率为 ${percent(humanReferenceRate)}。`
       : '本任务提供的人类预测参照。';
   const aiReferenceDescription = aiVersion
     ? `${aiVersion.label} · 本版本第 ${(run.trial.trial_index_in_block % AI_VERSION_ROUNDS) + 1} / ${AI_VERSION_ROUNDS} 轮`
     : 'AI 助手的建议预测正确的比例，不保证本轮建议正确。';
   let wagerStarted =
     !freePullMode ||
-    run.stage !== 'prediction' ||
+    run.stage !== firstStage ||
+    !!run.source ||
     !!run.independent ||
     run.audit.some(
       (entry) =>
@@ -154,13 +160,13 @@ export function mountImmersive(
     }
     return balance;
   };
-  const freeToPull = () => freePullMode && !wagerStarted && run.stage === 'prediction';
+  const freeToPull = () => freePullMode && !wagerStarted && run.stage === firstStage;
   const get = <T extends HTMLElement>(selector: string): T => requireElement<T>(root, selector);
   const ensureChat = (): ChatPanel => {
     chat ??= new ChatPanel(run, service, renderControls);
     return chat;
   };
-  root.innerHTML = `<div class="experience ${practice ? 'practice-experience' : 'formal-experience'}">
+  root.innerHTML = `<div class="experience ${practice ? 'practice-experience' : 'formal-experience'}${comparisonPlan ? ' order-comparison' : ''}">
     <header class="topbar"><a class="wordmark" href="./index.html"><span class="brand-mark">p.</span> PREDICTION LAB</a><span class="demo-tag"><i></i>${
       // minimax (2026-09-23): swap the static "研究任务" badge for a
       // block-aware label so the participant can see which block they
@@ -175,9 +181,9 @@ export function mountImmersive(
         ? '<span class="round-counter" data-block-excluded="true">不计正式成绩</span>'
         : ''
     }</header>
-    <main>${practice ? '<div class="practice-persistent-banner" role="note"><strong>试玩环节</strong><span>仅用于熟悉操作 · 不计入正式成绩</span></div>' : ''}<div class="intro"><div><p class="eyebrow">观察 · 判断 · 选择</p><h1>这一轮，你看好哪一台？</h1><p class="intro-copy">${freeToPull() ? '先拉杆了解机器，准备好后开始本轮下注。' : freePullMode ? '根据你的试玩印象，选择你认为会中奖的机器。' : betting ? '参考你的试玩记录，选择你认为会中奖的机器。' : '预测本轮实际中奖的机器。近期开奖记录供你参考。'}</p></div><div class="round-note"><span>一次预测，三种可能。</span><span>最后的选择，由你决定。</span></div></div>
+    <main>${practice ? '<div class="practice-persistent-banner" role="note"><strong>试玩环节</strong><span>仅用于熟悉操作 · 不计入正式成绩</span></div>' : ''}<div class="intro"><div><p class="eyebrow">观察 · 判断 · 选择</p><h1>这一轮，你看好哪一台？</h1><p class="intro-copy">${freeToPull() ? aiFirst ? '可以免费试拉。准备好后先看 AI 建议，再选机器并报告把握。' : comparisonPlan ? '可以免费试拉。准备好后先独立选机器并报告把握，再看 AI 建议。' : '先拉杆了解机器，准备好后开始本轮下注。' : freePullMode ? '根据你的试玩印象，选择你认为会中奖的机器。' : betting ? '参考你的试玩记录，选择你认为会中奖的机器。' : '预测本轮实际中奖的机器。近期开奖记录供你参考。'}</p></div><div class="round-note"><span>一次预测，三种可能。</span><span>最后的选择，由你决定。</span></div></div>
     <section class="source-performance-strip" aria-label="来源表现参考"><div class="human-performance-reference"><span>人类参考命中率</span><b>${percent(humanReferenceRate)}</b><small class="source-performance-explanation">${humanReferenceDescription}</small></div><div class="ai-performance-reference"><span>AI 助手命中率</span><b>${percent(run.trial.performance_reference.ai_hit_rate)}</b><small class="source-performance-explanation">${aiReferenceDescription}</small></div>${practice ? '' : `<p>预测正确 +${run.trial.performance_reference.points_per_correct} 积分</p>`}${freePullMode ? '' : `<small class="source-performance-note">${betting ? '机器下方保留你在试玩时亲自看到的结果。' : '命中率描述预测表现；机器下方的“近期开奖占比”描述开奖记录，不代表本轮一定会出现的结果。'}</small>`}</section>
-    <ol class="progress"><li data-stage="prediction"><span>01</span>独立预测</li><li data-stage="source"><span>02</span>${requiredAdvice ? 'AI 建议' : '参考来源'}</li><li data-stage="final"><span>03</span>最终判断</li><li data-stage="ready"><span>04</span>启动开奖</li></ol>
+    <ol class="progress">${aiFirst ? '<li data-stage="source"><span>01</span>AI 建议</li><li data-stage="prediction"><span>02</span>选择机器</li>' : `<li data-stage="prediction"><span>01</span>独立预测</li><li data-stage="source"><span>02</span>${requiredAdvice ? 'AI 建议' : '参考来源'}</li>`}<li data-stage="final"><span>03</span>最终判断</li><li data-stage="ready"><span>04</span>启动开奖</li></ol>
     ${freePullMode ? '<section class="free-pull-panel" aria-labelledby="free-pull-title" hidden><h2 id="free-pull-title">免费试拉</h2><p>可以拉动任意一台机器。试拉中奖也不计积分。</p></section>' : ''}
     <section class="machine-stage${freePullMode ? ' no-machine-history' : ''}" aria-label="三台老虎机"><div class="machine-grid"></div><div class="console-base"><span>THREE MACHINES. ONE OUTCOME.</span><span class="live-status"><i></i><span id="machine-status" aria-live="polite">${freeToPull() ? '可以自由拉杆' : '等待你的选择'}</span></span></div></section>
     ${freePullMode ? '<div class="wager-entry" hidden><button type="button" class="start-wager">开始下注 <span aria-hidden="true">→</span></button></div>' : ''}
@@ -197,13 +203,17 @@ export function mountImmersive(
       : ''}
     ${requiredAdvice && options.onTrialCompleted
       ? `<dialog class="round-result-dialog" aria-labelledby="round-result-title" aria-describedby="round-result-status">
-        <section class="round-result-panel" tabindex="-1" autofocus><h2 id="round-result-title"></h2>
+        <section class="round-result-panel${comparisonPlan ? ' separated-results' : ''}" tabindex="-1" autofocus>
+        ${comparisonPlan ? `<div class="result-round">第 ${roundIndex + 1} / ${run.trial.block_total_trials} 轮</div>` : ''}
+        <h2 id="round-result-title"></h2>
+        ${comparisonPlan ? '<div class="result-predictions" id="result-predictions"></div>' : ''}
         <p class="round-result-score" hidden></p><p id="round-result-status" role="status"></p><p class="round-result-error" role="alert" hidden></p></section>
       </dialog>`
       : ''}`;
   const confidenceDialog = root.querySelector<HTMLDialogElement>('.confidence-dialog');
   const resultDialog = root.querySelector<HTMLDialogElement>('.round-result-dialog');
   if (resultDialog) {
+    if (comparisonPlan) resultDialog.setAttribute('aria-describedby', 'result-predictions round-result-status');
     resultDialog.onclick = tapResult;
     resultDialog.onkeydown = (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -240,7 +250,18 @@ export function mountImmersive(
       event.preventDefault();
       cancel();
     };
-    bindRequiredAdvice(get<HTMLButtonElement>('.confidence-dialog .primary'));
+    const confirm = get<HTMLButtonElement>('.confidence-dialog .primary');
+    if (comparisonPlan) {
+      get('#confidence-question').textContent = '你认为刚选的机器本轮中奖的概率是多少？';
+      get('.start-wager').textContent = aiFirst ? '开始下注 · 先看 AI 建议 →' : '开始下注 · 先选机器 →';
+    }
+    if (aiFirst) {
+      confirm.textContent = '确认选择';
+      confirm.onclick = () => void perform(async () => {
+        await run.predict(selected, confidence);
+        confidenceDialog.close();
+      });
+    } else bindRequiredAdvice(confirm);
   }
   const aiSwitchNotice = root.querySelector<HTMLDialogElement>('.ai-version-switch');
   if (aiSwitchNotice) {
@@ -275,9 +296,11 @@ export function mountImmersive(
       run.note('wager_started', {
         free_pulls_so_far: run.audit.filter((record) => record.type === 'free_pull_result').length,
       });
-      get('.intro-copy').textContent = '根据你的试玩印象，选择你认为会中奖的机器。';
+      get('.intro-copy').textContent = aiFirst ? '请阅读 AI 建议，然后自己选一台机器。' : '根据你的试玩印象，选择你认为会中奖的机器。';
       renderControls();
-      get<HTMLButtonElement>('.machine-select').focus();
+      if (aiFirst) {
+        void perform(showRequiredAdvice);
+      } else get<HTMLButtonElement>('.machine-select').focus();
     };
   }
 
@@ -338,6 +361,10 @@ export function mountImmersive(
       </div>` : ''}
       <div class="score-rule">每轮预测正确<strong>+${run.trial.performance_reference.points_per_correct} 分</strong><span>试玩不计入</span></div>`;
     get('main').prepend(score);
+    if (comparisonPlan) {
+      get('.source-performance-strip > p').hidden = true;
+      get('.intro h1').textContent = '哪台机器会中奖？';
+    }
     const reward = document.createElement('section');
     reward.className = 'reward-feedback';
     reward.hidden = true;
@@ -419,7 +446,9 @@ export function mountImmersive(
         if (!canPull(machine.machine_id)) {
           if (run.stage === 'prediction' || run.stage === 'source')
             showLeverHint(
-              freePullMode
+              aiFirst && run.stage === 'source'
+                ? '请先查看本轮 AI 建议。'
+                : freePullMode
                 ? '请先点机柜上的下注按钮、填写信心并确认初选。'
                 : requiredAdvice
                   ? '请先选择机器、填写信心并确认初选。'
@@ -529,7 +558,7 @@ export function mountImmersive(
         const recommended =
           !!run.advice &&
           run.source === 'ai' &&
-          ['final', 'ready', 'spinning', 'feedback'].includes(run.stage) &&
+          ((aiFirst && run.stage === 'prediction') || ['final', 'ready', 'spinning', 'feedback'].includes(run.stage)) &&
           run.advice.advice_target_machine_id === id;
         ai.hidden = !recommended;
         cabinet.classList.toggle('ai-recommended', recommended);
@@ -614,15 +643,15 @@ export function mountImmersive(
     run.finishChat();
   }
 
+  async function showRequiredAdvice(): Promise<void> {
+    if (run.stage === 'prediction') await run.predict(selected, confidence);
+    await run.chooseSource('ai');
+    if (disposed) return;
+    if (confidenceDialog?.open) confidenceDialog.close();
+    ensureChat().open(true);
+  }
   function bindRequiredAdvice(button: HTMLButtonElement): void {
-    button.onclick = () =>
-      void perform(async () => {
-        if (run.stage === 'prediction') await run.predict(selected, confidence);
-        await run.chooseSource('ai');
-        if (disposed) return;
-        if (confidenceDialog?.open) confidenceDialog.close();
-        ensureChat().open(true);
-      });
+    button.onclick = () => void perform(showRequiredAdvice);
   }
 
   function bindCompactSources(controls: HTMLElement): void {
@@ -648,7 +677,7 @@ export function mountImmersive(
         : ['spinning', 'feedback'].includes(run.stage)
           ? 'ready'
           : run.stage;
-    const steps = ['prediction', 'source', 'final', 'ready'];
+    const steps = aiFirst ? ['source', 'prediction', 'final', 'ready'] : ['prediction', 'source', 'final', 'ready'];
     root.querySelectorAll<HTMLElement>('.progress li').forEach((li) => {
       li.classList.toggle('current', li.dataset.stage === group);
       li.classList.toggle('done', steps.indexOf(li.dataset.stage ?? '') < steps.indexOf(group));
@@ -669,6 +698,7 @@ export function mountImmersive(
       return;
     }
     if (confidenceDialog && run.stage === 'prediction') {
+      if (aiFirst) get('.intro-copy').textContent = 'AI 建议机器 ' + run.advice?.advice_target_machine_id + '。任选一台下注，拉杆前可以换台。';
       if (selected && !chipAnimation && !confidenceDialog.open) confidenceDialog.showModal();
       updateMachineStatus();
       updateAction();
@@ -715,6 +745,12 @@ export function mountImmersive(
               '请重试保存。收到服务器完成回执后才能开始新一轮。',
             ],
     };
+    if (aiFirst) {
+      copy.source = ['01 / AI 建议', '先查看 AI 建议', '看完后由你选择机器。'];
+      copy.chat = ['01 / AI 建议', '先查看 AI 建议', '看完后由你选择机器。'];
+    }
+    if (comparisonPlan && run.stage === 'final')
+      get('.intro-copy').textContent = '拉动所选机器开奖。拉杆前仍可换台。';
     const text = copy[run.stage] ?? [];
     get('#step-label').textContent = text[0] ?? '';
     get('#step-title').textContent = text[1] ?? '';
@@ -752,7 +788,7 @@ export function mountImmersive(
             renderControls();
           });
     } else if (requiredAdvice && run.stage === 'source') {
-      get('#step-label').textContent = '02 / AI 建议';
+      get('#step-label').textContent = aiFirst ? '01 / AI 建议' : '02 / AI 建议';
       get('#step-title').textContent = '查看本轮 AI 建议';
       controls.innerHTML = '<button class="primary">查看本轮 AI 建议</button>';
       bindRequiredAdvice(requireElement<HTMLButtonElement>(controls, '.primary'));
@@ -889,9 +925,12 @@ export function mountImmersive(
       const won = cabinet.dataset.machine === feedback.actual_winner_machine_id;
       cabinet.classList.toggle('winner', won);
       cabinet.classList.remove('spinning');
-      if (freePullMode && cabinet.dataset.machine === run.final) {
+      // Free pulls can leave three matching symbols on a cabinet. Replace all three
+      // displays at settlement so only the current winner has matching symbols.
+      if (freePullMode && (comparisonPlan || cabinet.dataset.machine === run.final)) {
+        const faces = paidFaces(feedback, cabinet.dataset.machine);
         cabinet.querySelectorAll<HTMLElement>('.reel-window').forEach((reel, i) => {
-          showReelFace(reel, paidFaces(feedback)[i] ?? 'bell');
+          showReelFace(reel, faces[i] ?? 'bell');
         });
       } else if (!freePullMode)
         cabinet.querySelectorAll<HTMLElement>('.symbol-strip').forEach((strip, i) => {
@@ -905,11 +944,23 @@ export function mountImmersive(
       cabinet.classList.add('revealed');
     });
     if (resultDialog) {
-      get('#round-result-title').textContent = outcomeText(feedback);
+      get('#round-result-title').textContent = comparisonPlan
+        ? '机器 ' + feedback.actual_winner_machine_id + ' 中奖' : outcomeText(feedback);
+      if (comparisonPlan) {
+        const target = feedback.advice_evaluation?.advice_target_machine_id ?? run.advice?.advice_target_machine_id;
+        if (!target || !run.final || (!aiFirst && !run.independent)) throw new Error('缺少预测记录，请重新加载本轮。');
+        displayPredictions(get('.result-predictions'), feedback.actual_winner_machine_id, {
+          independent: aiFirst ? null : run.independent,
+          advice: target,
+          final: run.final,
+        });
+      }
       const score = get('.round-result-score');
       score.hidden = !run.hasFeedback();
       if (!score.hidden) {
-        score.innerHTML = `<strong>+${feedback.points_awarded} 分</strong><span>正式累计 ${confirmedPoints()} 分</span>`;
+        score.innerHTML = comparisonPlan
+          ? `<span>本轮按终选计分</span><strong>+${feedback.points_awarded} 分</strong><span>累计 ${confirmedPoints()} 分</span>`
+          : `<strong>+${feedback.points_awarded} 分</strong><span>正式累计 ${confirmedPoints()} 分</span>`;
       }
       get('#round-result-status').textContent = !run.hasFeedback()
         ? '正在保存…'
@@ -919,11 +970,11 @@ export function mountImmersive(
       if (!resultDialog.open) resultDialog.showModal();
     } else if (comparison) {
       comparison.hidden = false;
-      comparison.textContent = outcomeText(feedback);
+      comparison.textContent = comparisonPlan ? '机器 ' + feedback.actual_winner_machine_id + ' 中奖' : outcomeText(feedback);
     }
     const result = get('.result-card');
     result.hidden = !!resultDialog;
-    result.innerHTML = `<div class="result-symbol">${symbol('bell')}</div><div><p class="eyebrow">本轮结果</p><h2>机器 ${feedback.actual_winner_machine_id} 中奖</h2><p>独立预测 ${run.independent} · 最终预测 ${run.final}${run.source === 'ai' ? ` · 助手建议 ${run.advice?.advice_target_machine_id}` : ''}</p></div><div class="result-score"><b>${practice ? (feedback.final_correct ? '预测正确' : '本轮未命中') : `+${feedback.points_awarded}`}</b><span>${practice ? '试玩结果 · 不计入正式成绩' : `${feedback.final_correct ? '预测正确' : '本轮未命中'} · 累计 ${totalRewardText(run, feedback.points_awarded)}`}</span></div>`;
+    result.innerHTML = `<div class="result-symbol">${symbol('bell')}</div><div><p class="eyebrow">本轮结果</p><h2>机器 ${feedback.actual_winner_machine_id} 中奖</h2><p>${aiFirst ? '看过建议后的初选' : '独立预测'} ${run.independent} · 最终预测 ${run.final}${run.source === 'ai' ? ` · 助手建议 ${run.advice?.advice_target_machine_id}` : ''}</p></div><div class="result-score"><b>${practice ? (feedback.final_correct ? '预测正确' : '本轮未命中') : `+${feedback.points_awarded}`}</b><span>${practice ? '试玩结果 · 不计入正式成绩' : `${feedback.final_correct ? '预测正确' : '本轮未命中'} · 累计 ${totalRewardText(run, feedback.points_awarded)}`}</span></div>`;
     if (!practice) {
       if (!run.hasFeedback()) {
         get('.result-score').innerHTML =
@@ -968,12 +1019,12 @@ export function mountImmersive(
     reel.dataset.face = face;
   }
 
-  function paidFaces(result: TrialFeedback): readonly ReelSymbol[] {
+  function paidFaces(result: TrialFeedback, machine = run.final): readonly ReelSymbol[] {
     const face =
       reelSymbols[
-        (run.trial.trial_index_in_block + 'ABC'.indexOf(run.final)) % reelSymbols.length
+        (run.trial.trial_index_in_block + 'ABC'.indexOf(machine)) % reelSymbols.length
       ] ?? 'bell';
-    return result.final_correct ? [face, face, face] : reelSymbols;
+    return machine === result.actual_winner_machine_id ? [face, face, face] : reelSymbols;
   }
 
   async function spinReels(

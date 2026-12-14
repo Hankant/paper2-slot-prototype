@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enterBlock, rounds } from '../helpers/multi-round.js';
+import { enterBlock, rounds, setConfidence, nextRound } from '../helpers/multi-round.js';
 import { completeQuestionnaireBlock } from '../helpers/questionnaire.js';
 
 async function entry(page: Page, code = 'PAPER2-TEST') {
@@ -156,6 +156,10 @@ test('admin authorization, publish, frozen existing session, filter and export',
     );
     await freshContext.close();
 
+    await admin.locator('#load-ai-first').click();
+    await expect(admin.locator('#ai-schedule-hint')).toContainText('先看建议，再选机器');
+    await admin.locator('#load-self-first').click();
+    await expect(admin.locator('#ai-schedule-hint')).toContainText('先独立选择，再看建议');
     await admin.getByRole('button', { name: '载入随机两版本 8 轮流程' }).click();
     await expect(admin.locator('#ai-schedule-hint')).toContainText('DeepSeek V4.1 Flash 52%');
     await expect(admin.getByLabel('ai_hit_rate 1', { exact: true })).toBeDisabled();
@@ -177,3 +181,68 @@ test('admin authorization, publish, frozen existing session, filter and export',
     expect(restored.status()).toBe(200);
   }
 });
+
+for (const order of ['ai-first', 'self-first'] as const) {
+  test(
+    'new ' + order + ' session resumes after advice without an extra prediction',
+    async ({ page, context }) => {
+      const headers = { Authorization: 'Bearer synthetic-test-admin-only' };
+      const config = async () => (await page.request.get('/api/admin/config', { headers })).json();
+      const original = await config();
+      const aiFirst = order === 'ai-first';
+      try {
+        const admin = await context.newPage();
+        await admin.goto('/admin.html');
+        await admin.getByLabel('管理员密钥').fill('synthetic-test-admin-only');
+        await admin.getByRole('button', { name: '进入控制台' }).click();
+        await admin.locator('#load-' + order).click();
+        await admin.locator('#save').click();
+        await expect(admin.locator('#notice')).toContainText('已发布');
+        await admin.close();
+        await entry(page);
+        await enterBlock(page);
+        await rounds(page, 2);
+        await completeQuestionnaireBlock(page, 'pre-comprehension');
+        await page.locator('.start-wager').click();
+        const choose = async () => {
+          await page.locator('[data-machine="A"] .machine-select').click();
+          await setConfidence(page, 63);
+          await page.locator('.confidence-dialog .primary').click();
+        };
+        if (!aiFirst) await choose();
+        await page.locator('.finish-chat').click({ timeout: 13000 });
+        const machine = page.locator('.ai-recommended');
+        await expect(machine).toHaveCount(1);
+        const suggested = (await machine.getAttribute('data-machine'))!;
+        await page.reload();
+        await expect(machine).toHaveAttribute('data-machine', suggested);
+        await expect(page.locator('.machine-select[aria-pressed="true"]')).toHaveCount(
+          aiFirst ? 0 : 1,
+        );
+        if (aiFirst) await choose();
+        await page.locator('[data-machine="C"] .machine-select').click();
+        await page.getByRole('button', { name: '拉动机器 C 开奖', exact: true }).click();
+        await expect(page.locator('.prediction-result')).toHaveCount(aiFirst ? 2 : 3);
+        await nextRound(page);
+        await expect(page.locator('.round-counter').first()).toContainText(/02\s*\/\s*08/);
+        const { trial_results } = await (await page.request.get('/api/export')).json();
+        const first = trial_results.find((t: { block_kind: string }) => t.block_kind === 'formal');
+        expect(first).toMatchObject({
+          advice_timing: aiFirst ? 'before_choice' : 'after_choice',
+          independent: aiFirst ? null : 'A',
+          post_advice_initial: aiFirst ? 'A' : null,
+          final: 'C',
+          confidence: 63,
+          feedback_presented: true,
+          feedback: { advice_evaluation: { advice_target_machine_id: suggested } },
+        });
+      } finally {
+        const restored = await page.request.post('/api/admin/config', {
+          headers,
+          data: { expected_revision: (await config()).revision, config: original.config },
+        });
+        expect(restored.status()).toBe(200);
+      }
+    },
+  );
+}

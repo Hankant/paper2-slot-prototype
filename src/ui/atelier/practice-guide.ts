@@ -53,6 +53,8 @@ export function installPracticeGuide(
   sessionId: string,
   guideOnly = false,
   completion?: {
+    aiFirst?: boolean;
+    comparisonPlan?: boolean;
     onFinish: () => void;
     onPull?: () => Promise<void>;
     review?: boolean;
@@ -66,6 +68,14 @@ export function installPracticeGuide(
     : steps;
   const guideSteps = completion
     ? sourceSteps.flatMap((step) => {
+        if (completion.comparisonPlan && step.target === '.practice-ai-advice-preview') {
+          const order = completion.aiFirst
+            ? '每轮先看 AI 建议，再选一台并报告把握。'
+            : '每轮先独立选一台并报告把握，再看 AI 建议。';
+          return [{ ...step, detail: order + '拉杆前可以改选。版本名称是实验标签，建议由程序模拟。' }];
+        }
+        if (completion.comparisonPlan && step.target === '.practice-confidence-preview')
+          return [{ ...step, detail: '选好机器后，用滑条估计这台机器本轮中奖的概率。' }];
         if (step.target === reelTarget)
           return [
             step,

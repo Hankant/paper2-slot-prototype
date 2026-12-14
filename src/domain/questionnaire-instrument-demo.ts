@@ -148,7 +148,58 @@ export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
       : block,
   ),
 });
+// Keep frozen forms intact. Only wording that assumes a pre-advice response changes.
+export const AI_FIRST_QUESTIONNAIRE = defineQuestionnaireInstrument({
+  ...QUESTIONNAIRE_INSTRUMENT,
+  version: 'mechanism-questionnaire-ai-first-2026-12-14',
+  blocks: QUESTIONNAIRE_INSTRUMENT.blocks.map((block) => {
+    if (block.id === 'mid-regret') return {
+      ...block,
+      intro: '请设想另一次任务中，你已经独立选好一台机器，之后看到 AI 建议选另一台。两种情况的计分规则相同。请估计自己会有多后悔。',
+    };
+    if (block.id !== 'mid-performance-beliefs' && block.id !== 'pre-comprehension') return block;
+    return {
+      ...block,
+      ...(block.id === 'mid-performance-beliefs' ? {intro: '请设想继续预测。对自己的估计请假设没有 AI 建议，对助手的估计请参考刚才使用的最后一个版本。'} : {}),
+      questions: block.questions.map((q) => {
+        if (q.id === 'COMP_FINAL_MACHINE' && q.kind === 'single_choice') return {
+          ...q,
+          prompt: '看完 AI 建议，你先选了 A，随后改选并拉动 C 开奖。哪台算你的最终预测？',
+          incorrectFeedback: '拉动哪台机器开奖，哪台就算你的最终预测。',
+        };
+        if (q.id === SELF_ACCURACY_COMPARISON) return {
+          ...q,
+          prompt: '本任务给出的人类参考命中率为 46%。假设没有 AI 建议，你预计自己的命中率与它相比如何？',
+        };
+        return q;
+      }),
+    };
+  }),
+});
+
+// Both orders share the same post-task items. The rule example follows the actual order.
+export const SELF_FIRST_QUESTIONNAIRE = defineQuestionnaireInstrument({
+  ...AI_FIRST_QUESTIONNAIRE,
+  version: 'mechanism-questionnaire-self-first-2026-12-14',
+  blocks: AI_FIRST_QUESTIONNAIRE.blocks.map((block) =>
+    block.id === 'pre-comprehension'
+      ? {
+          ...block,
+          questions: block.questions.map((question) =>
+            question.id === 'COMP_FINAL_MACHINE'
+              ? {
+                  ...question,
+                  prompt: '你先选了 A，看完 AI 建议后改选并拉动 C 开奖。哪台算你的最终预测？',
+                }
+              : question,
+          ),
+        }
+      : block,
+  ),
+});
 export const QUESTIONNAIRE_INSTRUMENTS = [
+  SELF_FIRST_QUESTIONNAIRE,
+  AI_FIRST_QUESTIONNAIRE,
   LEGACY_010_QUESTIONNAIRE_INSTRUMENT,
   LEGACY_QUESTIONNAIRE_INSTRUMENT,
   MECHANISM_QUESTIONNAIRE_INSTRUMENT,

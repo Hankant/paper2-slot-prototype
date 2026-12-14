@@ -1,6 +1,6 @@
 import { rewardCode } from '../domain/reward-code.js';
 import { ADVICE_DISPLAY_NAME } from '../domain/chat-materials.js';
-import { hasScheduledAiVersions, hasFreePulls, isBettingPlan, trialIds, usesDirectGuide } from '@contracts';
+import { AI_FIRST_PLAN, isOrderComparisonPlan, hasScheduledAiVersions, hasFreePulls, isBettingPlan, trialIds, usesDirectGuide } from '@contracts';
 import { RunOrchestrator } from '../experiment/run-orchestrator.js';
 import type { ImmersiveRun } from '../experiment/immersive-run.js';
 import { createScriptedChat } from '../adapters/local-chat/scripted-chat.js';
@@ -34,6 +34,8 @@ export async function mountExperimentFlow(
   const guideOnly = hasFreePulls(plan.version);
   const autoGuide = usesDirectGuide(plan.version);
   const scheduledAiVersions = hasScheduledAiVersions(plan.version);
+  const aiFirst = plan.version === AI_FIRST_PLAN;
+  const comparisonPlan = isOrderComparisonPlan(plan.version);
   const orchestrator = new RunOrchestrator(run, plan);
   const chat = createScriptedChat((request) => run.authorizeChat(request));
   let dispose: (() => void) | undefined;
@@ -73,8 +75,11 @@ export async function mountExperimentFlow(
       const ref = run.trial.performance_reference;
       const points = run.points(false);
       const cashRate = ref.reward_per_point_cny;
+      const localPreview = comparisonPlan && run.session.provider !== 'sqlite-collection';
       const rewardInfo =
-        cashRate === 0
+        localPreview
+          ? '<p>预览积分不兑换报酬。记录仅保存在本页，刷新或关闭前可下载。</p>'
+          : cashRate === 0
           ? '<p>本次实验积分暂不兑换报酬。</p>'
           : `<p>兑奖编号：<strong class="reward-code">${rewardCode(run.session.session_id)}</strong></p><p>${cashRate === null ? '现金兑换率尚未配置，请联系实验者确认奖励。' : `按本会话规则计算的奖励：¥${(points * cashRate).toFixed(2)}（待实验者发放）`}</p>`;
       const aiLabelsDebrief = scheduledAiVersions
@@ -84,9 +89,9 @@ export async function mountExperimentFlow(
           : '';
       const humanReferenceDebrief =
         guideOnly && ref.human_average_hit_rate === SCRIPTED_HUMAN_REFERENCE_RATE
-          ? '任务中所称的既往人类平均命中率（46%）是预先设定的实验参照值，未使用既往受试者的实测数据。'
+          ? comparisonPlan ? '人类参考命中率是预设的实验参照。' : '任务中所称的既往人类平均命中率（46%）是预先设定的实验参照值，未使用既往受试者的实测数据。'
           : '';
-      root.innerHTML = `<main class="entry-main flow-completed"><p class="eyebrow">实验完成</p><h1>感谢完成本次任务</h1><p>全部作答已确认保存。</p><h2>正式积分：${points}</h2>${rewardInfo}<p>研究结束说明：${humanReferenceDebrief}${aiLabelsDebrief}本次任务中的 AI 表现档位与建议输出由研究程序控制，并非由外部大语言模型实时生成。</p><button class="secondary download-record">下载全部记录 ↓</button><button class="primary restart">重新体验</button><p role="alert"></p></main>`;
+      root.innerHTML = `<main class="entry-main flow-completed"><p class="eyebrow">实验完成</p><h1>感谢完成本次任务</h1><p>${localPreview ? '离线预览已完成。' : '全部作答已确认保存。'}</p><h2>正式积分：${points}</h2>${rewardInfo}<p>研究结束说明：${humanReferenceDebrief}${aiLabelsDebrief}本次任务中的 AI 表现档位与建议输出由研究程序控制，并非由外部大语言模型实时生成。</p><button class="secondary download-record">下载全部记录 ↓</button><button class="primary restart">重新体验</button><p role="alert"></p></main>`;
       options.onStageChange?.('completed', '已完成实验');
       const report = (e: unknown) => {
         requireElement(root, '[role="alert"]').textContent =
@@ -100,7 +105,7 @@ export async function mountExperimentFlow(
           );
           const link = document.createElement('a');
           link.href = url;
-          link.download = options.downloadName ?? 'paper2-multi-round.json';
+          link.download = options.downloadName ?? (localPreview ? (aiFirst ? 'paper2-ai-first.json' : 'paper2-self-first.json') : 'paper2-multi-round.json');
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         })().catch(report);
@@ -141,6 +146,8 @@ export async function mountExperimentFlow(
                 guideOnly: true,
                 autoGuide: true,
                 reviewGuide: true,
+                aiFirst,
+                comparisonPlan,
                 sessionId: run.session.session_id,
                 attempts: [],
                 persistence: run.session.provider === 'sqlite-collection' ? 'remote' : 'memory',
@@ -184,6 +191,8 @@ export async function mountExperimentFlow(
         optional: betting,
         guideOnly,
         autoGuide,
+        aiFirst,
+        comparisonPlan,
         sessionId: run.session.session_id,
         attempts,
         persistence: run.session.provider === 'sqlite-collection' ? 'remote' : 'memory',

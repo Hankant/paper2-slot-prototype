@@ -126,7 +126,7 @@ const payloadSchemas: Readonly<Record<z.infer<typeof eventType>, z.ZodTypeAny | 
   final_prediction_submitted: z.object({
     machine_id: z.string().min(1),
     display_position: slotDisplayPosition,
-    changed_after_advice: z.boolean(),
+    changed_after_advice: z.boolean().nullable(),
   }),
   advice_revealed: z.object({
     advice_id: z.string().min(1),
@@ -355,7 +355,7 @@ export const trialFeedbackSchema = z
       .optional(),
     points_awarded: z.number().int(),
     scoring_version: semverTag,
-    independent_correct: z.boolean(),
+    independent_correct: z.boolean().nullable(),
     final_correct: z.boolean(),
     required_event_types: z
       .array(z.enum(EXPERIMENT_EVENT_TYPES))

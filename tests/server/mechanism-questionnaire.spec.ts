@@ -8,6 +8,8 @@ import { createRemoteAdapter } from '../../src/adapters/http/remote-adapter.js';
 import {
   createExperimentPlan,
   createHistoricalSplitPlan,
+  createAiFirstPlan,
+  createSelfFirstPlan,
   createMechanismExperimentPlan,
 } from '../../src/domain/experiment-plan.js';
 import { getQuestionnaireInstrument } from '../../src/domain/questionnaire-instrument-demo.js';
@@ -18,12 +20,12 @@ import { COLLECTION_MATERIAL } from '../../src/domain/collection-materials.js';
 import { CONTRACT_VERSION, CLIENT_VERSION, type EntryCredential } from '@contracts';
 import { syntheticResponses } from '../helpers/synthetic-questionnaire.js';
 
-it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
+it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
   'persists %s questionnaires through SQLite restart with frozen material and correct timing',
   async (version) => {
     const folder = mkdtempSync(path.join(tmpdir(), 'paper2-questionnaire-'));
     const configured =
-      version === 'three-ai-versions'
+      version === 'ai-first' ? createAiFirstPlan() : version === 'self-first' ? createSelfFirstPlan() : version === 'three-ai-versions'
         ? createMechanismExperimentPlan(1, 12)
         : version === 'mechanism'
           ? createHistoricalSplitPlan(1, 2)
@@ -94,7 +96,7 @@ it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
             await run.submitQuestionnaireBlock(payload);
             if (
               !restarted &&
-              id === (version === 'three-ai-versions'
+              id === (version === 'three-ai-versions' || version === 'ai-first' || version === 'self-first'
                 ? 'pre-comprehension'
                 : version === 'mechanism'
                   ? 'mid-performance-beliefs'
@@ -128,15 +130,26 @@ it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
               await flow.advance(module.block);
               continue;
             }
-            await run.predict('A', 60);
-            const useAi = version === 'mechanism' || version === 'three-ai-versions';
+            if (version !== 'ai-first') await run.predict('A', 60);
+            const useAi = version === 'ai-first' || version === 'self-first' || version === 'mechanism' || version === 'three-ai-versions';
             await run.chooseSource(useAi ? 'ai' : 'human');
             if (useAi) {
               await run.markAdvicePresented();
               run.chatCompleted = true;
               run.finishChat();
             }
-            await run.confirmFinal('A');
+            if (version === 'ai-first') {
+              expect(run.trial.advice_timing).toBe('before_choice');
+              if(i===0){
+                const snapshot=await adapter.snapshot();
+                run=new ImmersiveRun(adapter,run.trialId,{credential,snapshot});
+                await run.initialize();
+                flow=new RunOrchestrator(run,plan);
+              }
+              expect(run.stage).toBe('prediction');
+              await run.predict('B', 60);
+            }
+            await run.confirmFinal(version === 'self-first' ? 'B' : 'A');
             const feedback = await run.startDraw();
             await run.presentFeedback(feedback);
             await flow.advance(module.block);
@@ -149,7 +162,26 @@ it.each(['three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
       const questionnaires = data.events.filter(
         (e) => e.event_type === 'questionnaire_block_submitted',
       );
-      if (version === 'three-ai-versions') {
+      if (version === 'ai-first' || version === 'self-first') {
+        const bundle = await (await fetchImpl('/api/export')).json();
+        const formal = bundle.trial_results.filter((t: {block_kind:string})=>t.block_kind === 'formal');
+        expect(formal).toHaveLength(8);
+        for(const trial of formal) expect(trial).toMatchObject(version === 'self-first' ? {
+          advice_timing: 'after_choice', independent: 'A', post_advice_initial: null, final: 'B',
+          feedback: {
+            independent_correct: trial.feedback.actual_winner_machine_id === 'A',
+            final_correct: trial.feedback.actual_winner_machine_id === 'B',
+            points_awarded: trial.feedback.actual_winner_machine_id === 'B' ? 10 : 0,
+          },
+        } : {
+          advice_timing:'before_choice', independent:null,post_advice_initial:'B',final:'A',
+          feedback:{independent_correct:null,advice_evaluation:{switched_to_advice:null,independent_matches_advice:null}}
+        });
+        const csv = await fetch(base + '/api/admin/export?format=csv', {
+          headers: { Authorization: 'Bearer ' + options.adminToken },
+        });
+        expect(await csv.text()).toContain(version === 'ai-first' ? 'before_choice' : 'after_choice');
+      } else if (version === 'three-ai-versions') {
         const response = await fetchImpl('/api/export');
         const bundle = await response.json();
         const formal = bundle.trial_results.filter((t: { block_kind: string }) => t.block_kind === 'formal');

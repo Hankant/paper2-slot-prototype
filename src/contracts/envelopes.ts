@@ -150,7 +150,8 @@ export interface EventPayloadMap {
   final_prediction_submitted: {
     machine_id: string;
     display_position: 'left' | 'center' | 'right';
-    changed_after_advice: boolean;
+    /** Null when no pre-advice choice was elicited. */
+    changed_after_advice: boolean | null;
   };
   advice_revealed: { advice_id: string; revealed_at_phase: ExperimentPhase };
   feedback_presented: { presented_at_ms: number };

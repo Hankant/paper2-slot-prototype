@@ -1,8 +1,8 @@
 import { requireElement } from './ui/atelier/dom.js';
 import './ui/admin.css';
 import { adminConfigSchema, conditionSchema, type AdminConfig } from './domain/admin-config.js';
-import { createExperimentPlan, createMechanismExperimentPlan } from './domain/experiment-plan.js';
-import { hasScheduledAiVersions, PAIRED_AI_VERSIONS_PLAN } from './contracts/experiment-plan.js';
+import { createAiFirstPlan, createSelfFirstPlan, createExperimentPlan, createMechanismExperimentPlan } from './domain/experiment-plan.js';
+import { hasScheduledAiVersions, isPairedPlan, AI_FIRST_PLAN, SELF_FIRST_PLAN } from './contracts/experiment-plan.js';
 import { AI_VERSIONS } from './domain/ai-versions.js';
 import { randomId } from './uuid.js';
 
@@ -395,7 +395,9 @@ function render() {
           ${current.questionnaire_blocks.map((b) => `<option value="q:${esc(b.instrument_version)}:${esc(b.id)}">问卷：${esc(b.title)} · ${esc(b.instrument_version)}</option>`).join('')}
         </select>
         <button id="add-module">添加模块</button>
-        <button id="load-two-versions">载入随机两版本 8 轮流程</button>
+        <button id="load-two-versions">载入随机两版本 8 轮流程（旧版）</button>
+        <button id="load-self-first">载入个人先选 · 两版本 8 轮</button>
+        <button id="load-ai-first">载入 AI 先建议 · 两版本 8 轮</button>
       </div>
     </section>
 
@@ -451,6 +453,18 @@ function render() {
   );
   renderFlow();
   renderConditions();
+  requireElement(root, '#load-self-first').addEventListener('click', () => {
+    current.config.plan = createSelfFirstPlan();
+    renderFlow();
+    renderConditions();
+    notice('已载入个人先选的 8 轮流程。发布后仅用于新会话。');
+  });
+  requireElement(root, '#load-ai-first').addEventListener('click', () => {
+    current.config.plan = createAiFirstPlan();
+    renderFlow();
+    renderConditions();
+    notice('已载入 AI 先建议的 8 轮流程。发布后仅用于新会话。');
+  });
   requireElement(root, '#load-two-versions').addEventListener('click', () => {
     current.config.plan = createMechanismExperimentPlan();
     renderFlow();
@@ -755,9 +769,12 @@ function renderConditions() {
   ] as const;
   const holder = requireElement(root, '#conditions');
   const scheduledAiVersions = hasScheduledAiVersions(current.config.plan.version);
-  const paired = current.config.plan.version === PAIRED_AI_VERSIONS_PLAN;
+  const paired = isPairedPlan(current.config.plan.version);
+  const instruction = current.config.plan.version === AI_FIRST_PLAN
+    ? '先看建议，再选机器。'
+    : current.config.plan.version === SELF_FIRST_PLAN ? '先独立选择，再看建议。' : '';
   requireElement(root, '#ai-schedule-hint').textContent = scheduledAiVersions
-    ? AI_VERSIONS.map(({ label, percent }) => label + ' ' + percent + '%').join(' · ') +
+    ? instruction + AI_VERSIONS.map(({ label, percent }) => label + ' ' + percent + '%').join(' · ') +
       (paired ? '。每位参与者随机抽两个版本，每个版本 4 轮。' : '。每个版本 4 轮。')
     : '短区块的 AI 实际命中比例会按轮数取整。';
   holder.innerHTML = current.config.conditions

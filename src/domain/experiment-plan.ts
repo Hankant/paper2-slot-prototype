@@ -1,4 +1,6 @@
 import {
+  AI_FIRST_PLAN,
+  SELF_FIRST_PLAN,
   DIRECT_GUIDE_PLAN_VERSION,
   PAIRED_AI_VERSIONS_PLAN,
   THREE_AI_VERSIONS_PLAN,
@@ -8,6 +10,8 @@ import {
 } from '../contracts/experiment-plan.js';
 import { AI_VERSION_FORMAL_ROUNDS, PAIRED_AI_FORMAL_ROUNDS } from './ai-versions.js';
 import {
+  AI_FIRST_QUESTIONNAIRE,
+  SELF_FIRST_QUESTIONNAIRE,
   QUESTIONNAIRE_INSTRUMENT,
   LEGACY_QUESTIONNAIRE_INSTRUMENT,
   POST_TASK_QUESTIONNAIRE_V3,
@@ -173,6 +177,8 @@ export function randomizeMechanismOrder(
     if (
       m.kind !== 'questionnaire' ||
       (m.instrument_version !== QUESTIONNAIRE_INSTRUMENT.version &&
+        m.instrument_version !== AI_FIRST_QUESTIONNAIRE.version &&
+        m.instrument_version !== SELF_FIRST_QUESTIONNAIRE.version &&
         m.instrument_version !== POST_TASK_QUESTIONNAIRE_V3.version &&
         m.instrument_version !== POST_TASK_QUESTIONNAIRE_V4.version &&
         m.instrument_version !== POST_TASK_QUESTIONNAIRE_V5.version &&
@@ -189,5 +195,18 @@ export function randomizeMechanismOrder(
   }
   return result;
 }
+
+function createOrderPlan(version: typeof AI_FIRST_PLAN | typeof SELF_FIRST_PLAN): ExperimentPlan {
+  const plan = createMechanismExperimentPlan();
+  plan.version = version;
+  const form = version === AI_FIRST_PLAN ? AI_FIRST_QUESTIONNAIRE : SELF_FIRST_QUESTIONNAIRE;
+  for (const m of plan.modules) {
+    if (m.kind === 'questionnaire') m.instrument_version = form.version;
+  }
+  return experimentPlanSchema.parse(plan);
+}
+
+export const createAiFirstPlan = () => createOrderPlan(AI_FIRST_PLAN);
+export const createSelfFirstPlan = () => createOrderPlan(SELF_FIRST_PLAN);
 
 export const EXPERIMENT_PLAN = createMechanismExperimentPlan();

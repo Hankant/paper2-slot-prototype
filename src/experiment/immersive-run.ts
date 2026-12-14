@@ -1,6 +1,8 @@
 import {
   CONTRACT_VERSION,
   CLIENT_VERSION,
+  AI_FIRST_PLAN,
+  trialIds,
   parseEventEnvelope,
   publicTrialSchema,
   saveReceiptSchema,
@@ -121,6 +123,7 @@ export class ImmersiveRun {
     this.trial = publicTrialSchema.parse(
       await this.adapter.trialService.loadTrial(this.session, this.trialId),
     ) as PublicTrial;
+    if (this.trial.advice_timing === 'before_choice' && !this.source) this.stage = 'source';
     this.clock = performance.now();
     // After a reload the advice may already be revealed server-side; refetch
     // the revealed block so the final-stage copy stays accurate.
@@ -212,7 +215,15 @@ export class ImmersiveRun {
     const adviceRevealed = this.records.has(this.eventKey('advice_revealed'));
     const feedbackPresented = this.records.has(this.eventKey('feedback_presented'));
 
-    if (!prediction || !hasConfidence) {
+    const first = this.session.experiment_plan?.version === AI_FIRST_PLAN &&
+      this.session.experiment_plan.modules.some((m) => m.kind === 'trials' &&
+        m.block.block_kind === 'formal' && trialIds(m.block).includes(this.trialId));
+    if (first && !this.source) {
+      this.stage = 'source';
+    } else if (first && !adviceRevealed) {
+      this.stage = 'chat';
+      this.chatCompleted = false;
+    } else if (!prediction || !hasConfidence) {
       // Partial prediction retries the SAME original choice (save() is
       // idempotent per event_id); stage stays open for the missing half.
       this.stage = 'prediction';
@@ -438,14 +449,16 @@ export class ImmersiveRun {
     await this.save('questionnaire_block_submitted', payload);
   }
   async predict(id: string, confidence: number | null): Promise<void> {
-    if (this.stage !== 'prediction') throw new Error('独立预测已经锁定');
+    if (this.stage !== 'prediction') throw new Error(
+      this.trial?.advice_timing === 'before_choice' ? '请先看完 AI 建议，每轮只提交一次初选。' : '独立预测已经锁定',
+    );
     const value = this.confidence ?? confidence;
     if (value === null || !Number.isFinite(value)) throw new Error('请先评估本轮预测的把握');
     this.independent ||= id;
     this.confidence = value;
     await this.save('prediction_submitted', this.selection(this.independent));
     await this.save('confidence_submitted', { confidence_percent: value });
-    this.move('source');
+    this.move(this.trial.advice_timing === 'before_choice' ? 'final' : 'source');
   }
   /** A lever pull is the choice itself. Do not invent confidence or source-choice responses. */
   async prepareContinuousPractice(id: string): Promise<TrialFeedback> {
@@ -508,14 +521,14 @@ export class ImmersiveRun {
   }
   finishChat(): void {
     if (this.stage !== 'chat' || !this.chatCompleted) throw new Error('请先读完本轮建议');
-    this.move('final');
+    this.move(this.trial.advice_timing === 'before_choice' ? 'prediction' : 'final');
   }
   async confirmFinal(id: string): Promise<void> {
     if (this.stage !== 'final') throw new Error('请先完成前面的步骤');
     this.final ||= id;
     await this.save('final_prediction_submitted', {
       ...this.selection(this.final),
-      changed_after_advice: this.final !== this.independent,
+      changed_after_advice: this.trial.advice_timing === 'before_choice' ? null : this.final !== this.independent,
     });
     this.move('ready');
   }

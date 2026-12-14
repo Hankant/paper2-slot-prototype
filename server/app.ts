@@ -16,7 +16,8 @@ import {
   experimentPlanSchema,
   hasScheduledAiVersions,
   usesDirectGuide,
-  PAIRED_AI_VERSIONS_PLAN,
+  AI_FIRST_PLAN,
+  isPairedPlan,
   THREE_AI_VERSIONS_PLAN,
   trialIds,
   type ExperimentPlan,
@@ -1305,7 +1306,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
     ) ?? [{ id: PREVIEW_TRIAL_ID, index: 0, block: null }];
     const aiSchedule =
       hasScheduledAiVersions(session.experiment_plan?.version)
-        ? aiVersionSchedule(row.private_seed, session.experiment_plan?.version === PAIRED_AI_VERSIONS_PLAN)
+        ? aiVersionSchedule(row.private_seed, isPairedPlan(session.experiment_plan?.version))
         : undefined;
     const trialResults = planned
       .filter((t) => events.some((e) => e.trial_id === t.id))
@@ -1334,7 +1335,20 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
             : session.condition_assignment,
           ai_version: aiVersion?.label ?? null,
           ai_version_round: aiVersion ? (t.index % AI_VERSION_ROUNDS) + 1 : null,
-          independent: prediction?.payload.machine_id ?? null,
+          advice_timing:
+            t.block?.block_kind === 'test'
+              ? 'none'
+              : session.experiment_plan?.version === AI_FIRST_PLAN
+                ? 'before_choice'
+                : 'after_choice',
+          post_advice_initial:
+            session.experiment_plan?.version === AI_FIRST_PLAN && t.block?.block_kind === 'formal'
+              ? (prediction?.payload.machine_id ?? null)
+              : null,
+          independent:
+            session.experiment_plan?.version === AI_FIRST_PLAN && t.block?.block_kind === 'formal'
+              ? null
+              : (prediction?.payload.machine_id ?? null),
           final: final?.payload.machine_id ?? null,
           source: source?.payload.source ?? null,
           confidence: confidence?.payload.confidence_percent ?? null,
@@ -1560,7 +1574,7 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
           Number(usesThreeVersions && sampleType === 'formal'),
           configurationRevision,
         );
-      if (assignedPlan?.version === PAIRED_AI_VERSIONS_PLAN) {
+      if (isPairedPlan(assignedPlan?.version)) {
         const pairSlot = randomInt(AI_VERSION_ORDER_COUNT);
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -1946,6 +1960,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         'ai_version',
         'ai_version_round',
         'assigned_ai_versions',
+        'advice_timing',
+        'post_advice_initial',
         'closed_at',
         'sample_type',
       ];
@@ -2001,7 +2017,9 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
               csvCell(shape.presentation_audit.length),
               csvCell(shape.completed),
               csvCell(
-                independent ? (independent.payload as { machine_id?: string }).machine_id : '',
+                trial?.advice_timing !== 'before_choice' && independent
+                  ? (independent.payload as { machine_id?: string }).machine_id
+                  : '',
               ),
               csvCell(final ? (final.payload as { machine_id?: string }).machine_id : ''),
               csvCell(shape.feedback ? shape.feedback.actual_winner_machine_id : ''),
@@ -2050,6 +2068,8 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
               csvCell(trial?.ai_version),
               csvCell(trial?.ai_version_round),
               csvCell(bundle.assigned_ai_versions?.join(' → ')),
+              csvCell(trial?.advice_timing),
+              csvCell(trial?.post_advice_initial),
               csvCell(bundle.closed_at),
               csvCell(bundle.sample_type),
             ].join(','),

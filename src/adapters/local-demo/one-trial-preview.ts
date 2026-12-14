@@ -1,5 +1,5 @@
 import { winnerIndexForDraw } from '../../domain/machine-outcomes.js';
-import { hasScheduledAiVersions, isBettingPlan, PAIRED_AI_VERSIONS_PLAN, requiresAdvice } from '../../contracts/experiment-plan.js';
+import { hasScheduledAiVersions, isBettingPlan, AI_FIRST_PLAN, isPairedPlan, requiresAdvice } from '../../contracts/experiment-plan.js';
 import { AI_VERSION_ROUNDS, aiVersionSchedule } from '../../domain/ai-versions.js';
 import { getQuestionnaireInstrument } from '../../domain/questionnaire-instrument-demo.js';
 import { validateQuestionnaireSubmission } from '../../domain/questionnaire-validation.js';
@@ -234,7 +234,7 @@ export function createOneTrialPreview(
   const blocks = plan?.modules.flatMap((m) => (m.kind === 'trials' ? [m.block] : [])) ?? [];
   const privateSeed = options.privateSeed ?? 'preview-only-v2';
   const schedule = hasScheduledAiVersions(plan?.version)
-    ? aiVersionSchedule(privateSeed, plan?.version === PAIRED_AI_VERSIONS_PLAN)
+    ? aiVersionSchedule(privateSeed, isPairedPlan(plan?.version))
     : undefined;
   const trialMaterial = multiBlock
     ? buildTrialMaterial(
@@ -366,7 +366,14 @@ export function createOneTrialPreview(
       (b) => b.block_id === material?.block_id && b.block_kind === 'test' && b.continuous_practice,
     );
   }
+  function aiFirst(trialId: string): boolean {
+    return plan?.version === AI_FIRST_PLAN && trialById.get(trialId)?.block_kind === 'formal';
+  }
   function requiredFor(trialId: string): ExperimentEventType[] {
+    if (aiFirst(trialId)) return [
+      'source_selected', 'advice_revealed', 'prediction_submitted',
+      'confidence_submitted', 'final_prediction_submitted',
+    ];
     return continuousPractice(trialId)
       ? ['prediction_submitted', 'final_prediction_submitted']
       : required.filter((type) => !(selfWithoutAdvice(trialId) && type === 'advice_revealed'));
@@ -495,7 +502,7 @@ export function createOneTrialPreview(
               if (
                 independent?.event_type !== 'prediction_submitted' ||
                 event.payload.changed_after_advice !==
-                  (independent.payload.machine_id !== event.payload.machine_id)
+                  (aiFirst(tid) ? null : independent.payload.machine_id !== event.payload.machine_id)
               )
                 fail('改选标志不一致');
             }
@@ -725,7 +732,7 @@ export function createOneTrialPreview(
             machine_id: m.machine_id,
             observed_hit_rate: historyRates[i] ?? 0,
           })),
-          advice_timing: 'after_choice',
+          advice_timing: aiFirst(trialId) ? 'before_choice' : 'after_choice',
           material_version: '0.3.0',
           performance_reference: {
             ...performanceReference,
@@ -775,14 +782,14 @@ export function createOneTrialPreview(
             ),
             target: trialAdvice.advice_target_machine_id,
             winner,
-            independent: independent.payload.machine_id,
+            independent: aiFirst(trialId) ? null : independent.payload.machine_id,
             final: final.payload.machine_id,
           });
           const cached = feedbackByTrial.get(trialId);
           const built: TrialFeedback = cached ?? {
             trial_id: trialId,
             actual_winner_machine_id: winner,
-            independent_correct: independent.payload.machine_id === winner,
+            independent_correct: aiFirst(trialId) ? null : independent.payload.machine_id === winner,
             final_correct: final.payload.machine_id === winner,
             participant_predicted_winner: final.payload.machine_id === winner,
             advice_target_hit: null,
