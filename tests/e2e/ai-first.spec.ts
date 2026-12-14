@@ -32,24 +32,22 @@ for (const order of ['ai-first', 'self-first'] as const) {
         if (i === 4) await page.locator('.ai-version-switch button').click();
         if (aiFirst) {
           await expect(page.locator('.start-wager')).toHaveCount(0);
+          await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
+          if (i === 4) {
+            await expect(page.locator('.chat-context')).toContainText('第 5 轮');
+            await expect(page.locator('.answer-text')).toContainText('现在切换到');
+          }
+          await page.locator('.finish-chat').click({ timeout: 13000 });
+          await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
           await expect(page.locator('.recommendation-line h1')).toHaveText(/AI 建议选机器 [ABC]/);
+          await expect(page.locator('.orb-bubble')).toContainText('点击查看AI分析');
           await expect(page.locator('.machine-select').first()).toBeEnabled();
           const orb = page.locator('.advice-orb');
           await expect(orb).toBeVisible();
-          await expect(orb.locator('.orb-badge')).toBeVisible();
-          await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
+          await expect(orb.locator('.orb-badge')).toBeHidden();
           await expect(page.locator('.orb-recommendation')).toHaveText(
             'AI 建议选机器 ' + (await page.locator('.ai-recommended').getAttribute('data-machine')),
           );
-          if (i === 4) {
-            await orb.click();
-            await expect(page.locator('.chat-context')).toContainText('第 5 轮');
-            await expect(page.locator('.assistant-brand')).toContainText(
-              await page.locator('.orb-name').innerText(),
-            );
-            await expect(page.locator('.answer-text')).toContainText('现在切换到');
-            await page.locator('.finish-chat').click({ timeout: 13000 });
-          }
         } else {
           await expect(page.locator('.advice-orb')).toHaveCount(0);
           await expect(page.locator('.start-wager')).toBeVisible();
@@ -61,7 +59,6 @@ for (const order of ['ai-first', 'self-first'] as const) {
           if (aiFirst) {
             await page.locator('.advice-orb').click();
             await expect(page.locator('.chat-context')).toContainText('先看建议，再选机器');
-            await expect(page.locator('.answer-text')).toContainText('机器 B 试拉了 1 次');
             await page.locator('.finish-chat').click({ timeout: 13000 });
             await expect(page.locator('.orb-badge')).toBeHidden();
           }

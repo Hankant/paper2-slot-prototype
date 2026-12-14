@@ -22,7 +22,7 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
       <button type="button" class="advice-orb" aria-haspopup="dialog" title="点击对话，按住可拖动" hidden>${avatar}</button>
       <button type="button" class="orb-bubble" aria-haspopup="dialog" hidden>
         <span class="orb-recommendation"></span>
-        <span class="orb-caption"><span class="orb-name"></span><span>点击对话 ↗</span></span>
+        <span class="orb-caption"><span class="orb-name"></span><span>点击查看AI分析</span></span>
       </button>
     </h1>
     <button type="button" class="retry-advice" hidden>重新加载建议</button>
@@ -45,6 +45,13 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
       requireElement(host, '.orb-loading').hidden = true;
       orb.setAttribute('aria-label', sender + '，' + caption.textContent + '。点击对话，按住可拖动');
       bubble.hidden = orb.hidden = false;
+      drag.restore();
+    },
+    markDocked() {
+      orb.classList.add('opened');
+      orb.classList.remove('dock-bounce');
+      void orb.offsetWidth;
+      orb.classList.add('dock-bounce');
       drag.restore();
     },
     lock() {

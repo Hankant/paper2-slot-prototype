@@ -171,7 +171,9 @@ export function mountImmersive(
     (inlineAi && run.stage === 'prediction' && !selected && !run.independent);
   const get = <T extends HTMLElement>(selector: string): T => requireElement<T>(root, selector);
   const ensureChat = (): ChatPanel => {
-    chat ??= new ChatPanel(run, service, renderControls);
+    chat ??= new ChatPanel(run, service, renderControls, () => {
+      if (inlineAi && run.canReviewAdvice) adviceNotice?.markDocked();
+    });
     return chat;
   };
   root.innerHTML = `<div class="experience ${practice ? 'practice-experience' : 'formal-experience'}${comparisonPlan ? ' order-comparison' : ''}">
@@ -642,6 +644,9 @@ export function mountImmersive(
       if (disposed) return;
       run.chatCompleted = true;
       run.finishChat();
+      if (!disposed && run.canReviewAdvice) {
+        ensureChat().open(true, true);
+      }
     } catch (error) {
       if (disposed) return;
       get('.retry-advice').hidden = false;

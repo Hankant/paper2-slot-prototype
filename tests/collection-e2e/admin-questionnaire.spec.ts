@@ -212,6 +212,9 @@ for (const order of ['ai-first', 'self-first'] as const) {
         if (!aiFirst) {
           await choose();
           await page.locator('.finish-chat').click({ timeout: 13000 });
+        } else {
+          await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
+          await page.locator('.finish-chat').click({ timeout: 13000 });
         }
         const machine = page.locator('.ai-recommended');
         await expect(machine).toHaveCount(1);
@@ -219,6 +222,7 @@ for (const order of ['ai-first', 'self-first'] as const) {
         await page.reload();
         await expect(machine).toHaveAttribute('data-machine', suggested);
         if (aiFirst) {
+          await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
           await page.locator('.advice-orb').click();
           await expect(page.locator('.answer-text')).toContainText('机器 ' + suggested);
           await page.locator('.finish-chat').click({ timeout: 13000 });

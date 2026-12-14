@@ -2706,7 +2706,15 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   .advice-orb:not(.opened) .orb-core::before {
     animation: orb-pulse 2.4s ease-out infinite;
   }
+  .advice-orb.dock-bounce .orb-core {
+    animation: orb-dock-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
   @keyframes orb-float { 50% { transform: translateY(-4px); } }
+  @keyframes orb-dock-in {
+    0% { transform: scale(1.22); box-shadow: 0 0 0 12px #2aba8c48; }
+    65% { transform: scale(0.94); }
+    100% { transform: scale(1); }
+  }
   @keyframes orb-pulse {
     from { opacity: 1; transform: scale(.93); }
     to { opacity: 0; transform: scale(1.16); }

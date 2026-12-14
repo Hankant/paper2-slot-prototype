@@ -36,6 +36,8 @@ export class ChatPanel {
   private finish: HTMLButtonElement;
   private send: HTMLButtonElement;
   private resume: HTMLButtonElement;
+  private closeButton: HTMLButtonElement;
+  private mustFinishInitial = false;
   private readonly versionIntro: string;
   private readonly review: boolean;
   private readonly onVisibility = (): void => {
@@ -45,6 +47,7 @@ export class ChatPanel {
     private run: ImmersiveRun,
     private service: ChatService,
     onFinish: () => void,
+    onClose?: () => void,
   ) {
     this.review = run.canReviewAdvice;
     const branded = hasFreePulls(run.session.experiment_plan?.version);
@@ -80,15 +83,25 @@ export class ChatPanel {
     this.finish = this.get('.finish-chat');
     this.send = this.get('.send-chat');
     this.resume = this.get('.resume-chat');
-    this.get<HTMLButtonElement>('.chat-close').onclick = () => this.dialog.close();
+    this.closeButton = this.get<HTMLButtonElement>('.chat-close');
+    this.closeButton.onclick = () => {
+      if (!this.mustFinishInitial) this.dialog.close();
+    };
     this.dialog.addEventListener('close', () => {
       this.active?.abort();
       this.run.note('chat_closed');
+      onClose?.();
     });
-    this.dialog.addEventListener('cancel', () => this.active?.abort());
+    this.dialog.addEventListener('cancel', (event) => {
+      if (this.mustFinishInitial) {
+        event.preventDefault();
+        return;
+      }
+      this.active?.abort();
+    });
     document.addEventListener('visibilitychange', this.onVisibility);
     this.finish.onclick = () => {
-      if (!this.active && (this.review || run.chatCompleted)) {
+      if (!this.active && !this.mustFinishInitial && (this.review || run.chatCompleted)) {
         if (!this.review) run.finishChat();
         this.dialog.close();
         onFinish();
@@ -151,9 +164,12 @@ export class ChatPanel {
   private get<T extends HTMLElement>(selector: string): T {
     return requireElement<T>(this.dialog, selector);
   }
-  open(showRecommendation = false): void {
-    this.dialog.showModal();
-    this.run.note('chat_opened');
+  open(showRecommendation = false, mandatory = false): void {
+    const hasCompletedMessage = this.messages.some((m) => m.completed);
+    this.mustFinishInitial = mandatory && !hasCompletedMessage;
+    this.controls();
+    if (!this.dialog.open) this.dialog.showModal();
+    this.run.note('chat_opened', mandatory ? { auto: true } : null);
     if (showRecommendation && !this.messages.length) void this.submit();
   }
   dispose(): void {
@@ -165,8 +181,13 @@ export class ChatPanel {
     this.send.innerHTML = this.active ? '<span class="stop-square"></span>' : arrow;
     this.send.setAttribute('aria-label', this.active ? '停止回答' : '发送消息');
     this.input.disabled = this.active !== null;
+    this.closeButton.hidden = this.mustFinishInitial;
+    this.closeButton.disabled = this.mustFinishInitial;
     this.finish.disabled =
-      this.active !== null || (!this.review && !this.run.chatCompleted) || this.interrupted !== null;
+      this.active !== null ||
+      this.mustFinishInitial ||
+      (!this.review && !this.run.chatCompleted) ||
+      this.interrupted !== null;
     this.resume.hidden = this.active !== null || this.interrupted === null;
     this.dialog.querySelectorAll<HTMLButtonElement>('[data-question]').forEach((b) => {
       b.disabled = this.active !== null || this.interrupted !== null;
@@ -262,6 +283,7 @@ export class ChatPanel {
       completed = completed && this.dialog.open && !document.hidden;
       message.completed = completed;
       if (completed) {
+        this.mustFinishInitial = false;
         if (!this.review && message.request.user_text === STANDARD_QUESTION) {
           await this.run.markAdvicePresented();
           this.run.chatCompleted = true;
