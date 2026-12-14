@@ -170,3 +170,54 @@ test('dragging the AI orb leaves controls usable and never opens chat or places 
   await page.locator('.orb-bubble').click();
   await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
 });
+
+test('AI pet pops an apologetic bubble on the next round when AI missed the previous round', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/test.html?order=ai-first&step=trial:formal:0');
+
+  let observedApology = false;
+  for (let round = 0; round < 4; round++) {
+    const dialog = page.locator('.assistant-dialog[open]');
+    await expect(dialog).toBeVisible();
+    await dialog.locator('.finish-chat').click({ timeout: 13000 });
+    await expect(dialog).toHaveCount(0);
+
+    if (observedApology) {
+      const tip = page.locator('.orb-pet-tip');
+      await expect(tip).toBeVisible({ timeout: 3500 });
+      await expect(tip).toHaveAttribute('data-tone', 'apology');
+      await expect(tip).toContainText(/上一轮|错啦|翻车|猜错/);
+      await expect(page.locator('.advice-orb')).toHaveAttribute('data-mood', 'shy');
+      await page.screenshot({ path: 'artifacts/qa/orb-apology-1280.png', fullPage: false });
+      break;
+    }
+
+    const aiMachine = (await page.locator('.ai-recommended').getAttribute('data-machine'))!;
+    // Pick a different machine from AI so if AI misses we also cover the "you got it right" case.
+    const pick = aiMachine === 'A' ? 'B' : 'A';
+    await page.locator('[data-machine="' + pick + '"] .machine-select').click();
+    await page.getByRole('button', { name: '拉动机器 ' + pick + ' 开奖', exact: true }).click();
+    const locked = page.locator('.locked-confidence[open]');
+    await expect(locked).toBeVisible();
+    await locked.locator('#confidence').evaluate((el) => {
+      const input = el as HTMLInputElement;
+      input.value = '65';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await locked.locator('.primary').click();
+
+    const resultDialog = page.locator('.round-result-dialog[open]');
+    await expect(resultDialog).toBeVisible();
+    await expect(resultDialog.locator('#round-result-status')).toContainText('点击屏幕进入');
+    const aiHit = await resultDialog
+      .locator('.prediction-result[data-choice="advice"]')
+      .getAttribute('data-hit');
+    if (aiHit === 'false') observedApology = true;
+    await resultDialog.click({ position: { x: 12, y: 12 } });
+    await expect(resultDialog).toHaveCount(0);
+  }
+  expect(observedApology).toBe(true);
+});

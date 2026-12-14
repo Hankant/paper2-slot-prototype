@@ -143,11 +143,21 @@ export function mountImmersive(
   const stake = usesFixedChips ? 1 : 10;
   const chipMarkup = `<span class="wager-chip" aria-hidden="true">${stake}</span>`;
   const chipLayers = '<i></i><i></i><i></i>';
-  const formalIds = new Set(
+  const formalIdList =
     run.session.experiment_plan?.modules.flatMap((m) =>
       m.kind === 'trials' && m.block.block_kind === 'formal' ? trialIds(m.block) : [],
-    ) ?? [],
-  );
+    ) ?? [];
+  const formalIds = new Set(formalIdList);
+  const currentFormalIndex = formalIdList.indexOf(run.trialId);
+  const previousFormalId = currentFormalIndex > 0 ? formalIdList[currentFormalIndex - 1] : undefined;
+  const previousFormalFeedback = previousFormalId ? run.feedbacks.get(previousFormalId) : undefined;
+  const previousAiHit =
+    previousFormalFeedback?.advice_evaluation?.advice_correct ??
+    previousFormalFeedback?.advice_actual_hit;
+  const previousOutcome =
+    previousFormalFeedback && typeof previousAiHit === 'boolean'
+      ? { aiHit: previousAiHit, humanHit: previousFormalFeedback.final_correct }
+      : undefined;
   const chipBalance = () => {
     const settled = new Set(
       run.savedEvents().flatMap((event) =>
@@ -398,6 +408,7 @@ export function mountImmersive(
           if (run.canReviewAdvice) ensureChat().open(true);
         },
         () => void perform(presentRecommendation),
+        { previousOutcome },
       );
       if (run.advice && run.stage !== 'chat') paintRecommendation();
     }

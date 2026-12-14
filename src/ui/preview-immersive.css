@@ -2658,15 +2658,25 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   transition: opacity 220ms ease;
 }
 .advice-orb[data-mood='happy'] .orb-cheeks { opacity: 0.76; }
+.advice-orb[data-mood='shy'] .orb-cheeks { opacity: 0.88; }
 .advice-orb[data-mood='talking'] .orb-cheeks { opacity: 0.42; }
+.orb-sweat,
 .orb-eye-happy,
+.orb-eye-shy,
 .orb-eye-wide,
+.orb-mouth-shy,
 .orb-mouth-talk,
 .orb-mouth-drag {
   display: none;
 }
 .advice-orb[data-mood='happy'] .orb-eye-normal { display: none; }
 .advice-orb[data-mood='happy'] .orb-eye-happy { display: block; }
+.advice-orb[data-mood='shy'] .orb-core svg { transform: rotate(5deg); }
+.advice-orb[data-mood='shy'] .orb-eye-normal,
+.advice-orb[data-mood='shy'] .orb-mouth-idle { display: none; }
+.advice-orb[data-mood='shy'] .orb-eye-shy,
+.advice-orb[data-mood='shy'] .orb-mouth-shy,
+.advice-orb[data-mood='shy'] .orb-sweat { display: block; }
 .advice-orb[data-mood='dragging'] .orb-eye-normal,
 .advice-orb[data-mood='dragging'] .orb-mouth-idle { display: none; }
 .advice-orb[data-mood='dragging'] .orb-eye-wide,
@@ -2759,6 +2769,24 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   background: #14a67e;
   box-shadow: 0 0 0 3px #14a67e28;
 }
+.orb-pet-tip[data-tone='apology'] {
+  border-color: #dfa353;
+  background: linear-gradient(135deg, #fffdf5 0%, #fff3df 100%);
+  color: #6b3c0b;
+  box-shadow: 0 10px 24px #75450b24, 0 2px 6px #75450b14;
+}
+.orb-pet-tip[data-tone='apology']::after {
+  border-color: #dfa353;
+  background: #fff6e6;
+}
+.orb-pet-tip[data-tone='apology'][data-placement='right']::after,
+.orb-pet-tip[data-tone='apology'][data-placement='below']::after {
+  background: #fffdf5;
+}
+.orb-pet-tip[data-tone='apology'] .orb-pet-dot {
+  background: #e58f24;
+  box-shadow: 0 0 0 3px #e58f2430;
+}
 .orb-pet-text {
   display: block;
 }
@@ -2842,10 +2870,17 @@ body:has(.assistant-dialog[open], .confidence-dialog[open], .round-result-dialog
   .advice-orb.dock-bounce .orb-core {
     animation: orb-dock-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) 1;
   }
-  .advice-orb:not([data-mood='happy']):not([data-mood='dragging']) .orb-eyes {
+  .advice-orb:not([data-mood='happy']):not([data-mood='shy']):not([data-mood='dragging']) .orb-eyes {
     transform-box: fill-box;
     transform-origin: center;
     animation: orb-blink 4.8s ease-in-out infinite;
+  }
+  .advice-orb[data-mood='shy'] .orb-sweat {
+    animation: orb-sweat-drop 1.4s ease-in-out infinite;
+  }
+  @keyframes orb-sweat-drop {
+    0%, 100% { transform: translateY(0); opacity: 0.95; }
+    60% { transform: translateY(2.6px); opacity: 1; }
   }
   .advice-orb[data-mood='talking'] .orb-mouth-talk {
     transform-box: fill-box;

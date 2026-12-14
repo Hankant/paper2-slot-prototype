@@ -1,12 +1,22 @@
 import { requireElement } from './dom.js';
 import { enableOrbDrag } from './orb-drag.js';
 
-export type OrbMood = 'idle' | 'talking' | 'curious' | 'happy' | 'dragging';
+export type OrbMood = 'idle' | 'talking' | 'curious' | 'happy' | 'dragging' | 'shy';
+export type OrbTipTone = 'default' | 'apology';
 export type OrbReaction =
   | 'free_pull_hit'
   | 'free_pull_miss'
   | 'machine_selected'
   | 'machine_switched';
+
+export interface PreviousRoundOutcome {
+  readonly aiHit: boolean;
+  readonly humanHit: boolean;
+}
+
+export interface AdviceNoticeOptions {
+  readonly previousOutcome?: PreviousRoundOutcome;
+}
 
 const FREE_PULL_IDLE_TIPS = [
   '不要忘了试拉哦！',
@@ -46,6 +56,19 @@ const HOVER_TIPS = [
   '我的建议不一定对！点我可以再聊聊',
 ] as const;
 
+const AI_WRONG_HUMAN_RIGHT_TIPS = [
+  '哎呀上一轮我错啦，你对了！你比我强得多！',
+  '哇，上一轮我猜错了，你竟然对了！你比我强得多～',
+  '哎呀我上一轮翻车啦，你对了！果然还是你厉害！',
+  '上一轮我错了，你居然稳稳猜中！你比我强太多啦～',
+] as const;
+
+const AI_WRONG_BOTH_MISSED_TIPS = [
+  '哎呀上一轮我错啦！这轮你自己多判断，别全信我哦',
+  '上一轮我翻车啦……我的建议不一定对，这轮靠你啦！',
+  '哎呀上一轮我猜错了，不好意思！这轮可以多试拉看看～',
+] as const;
+
 const avatar = `<span class="orb-core" aria-hidden="true">
   <svg viewBox="0 0 80 80" fill="none">
     <g class="orb-antenna">
@@ -55,6 +78,7 @@ const avatar = `<span class="orb-core" aria-hidden="true">
     <rect x="8" y="32" width="64" height="18" rx="8" fill="#9ce4c7"/>
     <path d="M15 40c0-14 8-20 25-20s25 6 25 20c0 13-8 20-24 20l-12 7 1-8C20 57 15 52 15 40Z" fill="#f7fffb"/>
     <rect x="21" y="28" width="38" height="24" rx="12" fill="#113f39"/>
+    <path class="orb-sweat" d="M58 24c1.9 2.6 2.8 4.3 2.8 5.5a2.8 2.8 0 1 1-5.6 0c0-1.2.9-2.9 2.8-5.5Z" fill="#82ecff" stroke="#113f39" stroke-width="1.2"/>
     <g class="orb-face">
       <g class="orb-cheeks">
         <ellipse cx="27" cy="43.5" rx="3" ry="1.8" fill="#ff9e8a"/>
@@ -63,6 +87,7 @@ const avatar = `<span class="orb-core" aria-hidden="true">
       <g class="orb-eyes">
         <path class="orb-eye-normal" d="M31 37v4m18-4v4" stroke="#92ffdb" stroke-width="4" stroke-linecap="round"/>
         <path class="orb-eye-happy" d="M28 40q3-4 6 0m12 0q3-4 6 0" stroke="#92ffdb" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="orb-eye-shy" d="M28 37l5 2.4-5 2.4m24-4.8-5 2.4 5 2.4" stroke="#92ffdb" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
         <g class="orb-eye-wide" stroke="#92ffdb" stroke-width="2.4" fill="#113f39">
           <circle cx="31" cy="39" r="3.2"/>
           <circle cx="49" cy="39" r="3.2"/>
@@ -70,6 +95,7 @@ const avatar = `<span class="orb-core" aria-hidden="true">
       </g>
       <g class="orb-mouth">
         <path class="orb-mouth-idle" d="M36 44q4 4 8 0" stroke="#c1ffe2" stroke-width="2.2" stroke-linecap="round"/>
+        <path class="orb-mouth-shy" d="M35.5 45.2q2.2-2.2 4.5 0t4.5 0" stroke="#c1ffe2" stroke-width="2.1" stroke-linecap="round"/>
         <ellipse class="orb-mouth-talk" cx="40" cy="45.2" rx="3.4" ry="2.4" fill="#92ffdb"/>
         <circle class="orb-mouth-drag" cx="40" cy="45.2" r="2.2" stroke="#c1ffe2" stroke-width="2"/>
       </g>
@@ -80,7 +106,13 @@ const avatar = `<span class="orb-core" aria-hidden="true">
 </span>`;
 
 /** The recommendation stays visible even if the participant never opens the conversation. */
-export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () => void, retry: () => void) {
+export function mountAdviceNotice(
+  host: HTMLElement,
+  run: object,
+  openChat: () => void,
+  retry: () => void,
+  options: AdviceNoticeOptions = {},
+) {
   host.innerHTML = `<div class="recommendation-line">
     <h1 aria-live="polite">
       <span class="orb-loading">正在获取 AI 建议…</span>
@@ -112,6 +144,7 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
   let dragging = false;
   let hasSelection = false;
   let dockedCount = 0;
+  let previousOutcomeAnnounced = false;
   let tipVisible = false;
   let idleTimer: number | undefined;
   let hideTimer: number | undefined;
@@ -156,7 +189,9 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
     window.clearTimeout(fadeTimer);
     tipVisible = false;
     petTip.classList.remove('visible');
-    if (!dragging && orb.dataset.mood === 'talking') orb.dataset.mood = 'idle';
+    if (!dragging && (orb.dataset.mood === 'talking' || orb.dataset.mood === 'shy')) {
+      orb.dataset.mood = 'idle';
+    }
     if (immediate) {
       petTip.hidden = true;
       return;
@@ -200,13 +235,14 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
 
   function say(
     text: string,
-    options: { mood?: OrbMood; durationMs?: number; force?: boolean } = {},
+    sayOptions: { mood?: OrbMood; tone?: OrbTipTone; durationMs?: number; force?: boolean } = {},
   ): void {
     if (!text) return;
-    if (!options.force && !canSpeak()) return;
+    if (!sayOptions.force && !canSpeak()) return;
     window.clearTimeout(hideTimer);
     window.clearTimeout(fadeTimer);
     petText.textContent = text;
+    petTip.dataset.tone = sayOptions.tone ?? 'default';
     petTip.hidden = false;
     tipVisible = true;
     drag.syncOverlays();
@@ -214,12 +250,27 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
     petTip.classList.remove('visible');
     void petTip.offsetWidth;
     petTip.classList.add('visible');
-    const mood = options.mood ?? 'talking';
+    const mood = sayOptions.mood ?? 'talking';
     setMood(mood);
-    const duration = options.durationMs ?? 4400;
+    const duration = sayOptions.durationMs ?? 4400;
     hideTimer = window.setTimeout(() => {
       hideTip(false);
     }, duration);
+  }
+
+  function schedulePreviousAiMissTip(delayMs: number): boolean {
+    const prev = options.previousOutcome;
+    if (!prev || prev.aiHit || previousOutcomeAnnounced) return false;
+    window.clearTimeout(idleTimer);
+    idleTimer = window.setTimeout(() => {
+      if (canSpeak() && !tipVisible && !previousOutcomeAnnounced) {
+        previousOutcomeAnnounced = true;
+        const pool = prev.humanHit ? AI_WRONG_HUMAN_RIGHT_TIPS : AI_WRONG_BOTH_MISSED_TIPS;
+        say(pickTip(pool), { mood: 'shy', tone: 'apology', durationMs: 5600 });
+      }
+      scheduleIdleTip(9000, 14000);
+    }, delayMs);
+    return true;
   }
 
   // Subtle cursor-following gaze makes the floating assistant feel alive.
@@ -306,7 +357,7 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
       orb.setAttribute('aria-label', sender + '，' + caption.textContent + '。点击对话，按住可拖动');
       bubble.hidden = orb.hidden = false;
       drag.restore();
-      if (canSpeak()) scheduleIdleTip(4500, 8000);
+      if (canSpeak() && !schedulePreviousAiMissTip(850)) scheduleIdleTip(4500, 8000);
     },
     markDocked() {
       dockedCount += 1;
@@ -316,9 +367,10 @@ export function mountAdviceNotice(host: HTMLElement, run: object, openChat: () =
       orb.classList.add('dock-bounce');
       window.clearTimeout(dockTimer);
       dockTimer = window.setTimeout(() => orb.classList.remove('dock-bounce'), 460);
-      setMood('happy', 1100);
+      setMood(options.previousOutcome?.aiHit === false && !previousOutcomeAnnounced ? 'shy' : 'happy', 1100);
       drag.restore();
       if (dockedCount === 1) {
+        if (schedulePreviousAiMissTip(650)) return;
         // Greet right after the round-start dialog docks so the companion immediately feels alive.
         window.clearTimeout(idleTimer);
         idleTimer = window.setTimeout(() => {
