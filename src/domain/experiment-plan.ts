@@ -1,5 +1,6 @@
 import {
   AI_FIRST_PLAN,
+  INLINE_AI_PLAN,
   SELF_FIRST_PLAN,
   DIRECT_GUIDE_PLAN_VERSION,
   PAIRED_AI_VERSIONS_PLAN,
@@ -196,10 +197,10 @@ export function randomizeMechanismOrder(
   return result;
 }
 
-function createOrderPlan(version: typeof AI_FIRST_PLAN | typeof SELF_FIRST_PLAN): ExperimentPlan {
+function createOrderPlan(version: typeof AI_FIRST_PLAN | typeof SELF_FIRST_PLAN | typeof INLINE_AI_PLAN): ExperimentPlan {
   const plan = createMechanismExperimentPlan();
   plan.version = version;
-  const form = version === AI_FIRST_PLAN ? AI_FIRST_QUESTIONNAIRE : SELF_FIRST_QUESTIONNAIRE;
+  const form = version === SELF_FIRST_PLAN ? SELF_FIRST_QUESTIONNAIRE : AI_FIRST_QUESTIONNAIRE;
   for (const m of plan.modules) {
     if (m.kind === 'questionnaire') m.instrument_version = form.version;
   }
@@ -207,6 +208,7 @@ function createOrderPlan(version: typeof AI_FIRST_PLAN | typeof SELF_FIRST_PLAN)
 }
 
 export const createAiFirstPlan = () => createOrderPlan(AI_FIRST_PLAN);
+export const createInlineAiPlan = () => createOrderPlan(INLINE_AI_PLAN);
 export const createSelfFirstPlan = () => createOrderPlan(SELF_FIRST_PLAN);
 
 export const EXPERIMENT_PLAN = createMechanismExperimentPlan();

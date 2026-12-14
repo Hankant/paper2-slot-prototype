@@ -37,6 +37,7 @@ export class ChatPanel {
   private send: HTMLButtonElement;
   private resume: HTMLButtonElement;
   private readonly versionIntro: string;
+  private readonly review: boolean;
   private readonly onVisibility = (): void => {
     if (document.hidden) this.active?.abort();
   };
@@ -45,6 +46,7 @@ export class ChatPanel {
     private service: ChatService,
     onFinish: () => void,
   ) {
+    this.review = run.canReviewAdvice;
     const branded = hasFreePulls(run.session.experiment_plan?.version);
     const version =
       hasScheduledAiVersions(run.session.experiment_plan?.version)
@@ -86,8 +88,8 @@ export class ChatPanel {
     this.dialog.addEventListener('cancel', () => this.active?.abort());
     document.addEventListener('visibilitychange', this.onVisibility);
     this.finish.onclick = () => {
-      if (!this.active && run.chatCompleted) {
-        run.finishChat();
+      if (!this.active && (this.review || run.chatCompleted)) {
+        if (!this.review) run.finishChat();
         this.dialog.close();
         onFinish();
       }
@@ -164,7 +166,7 @@ export class ChatPanel {
     this.send.setAttribute('aria-label', this.active ? '停止回答' : '发送消息');
     this.input.disabled = this.active !== null;
     this.finish.disabled =
-      this.active !== null || !this.run.chatCompleted || this.interrupted !== null;
+      this.active !== null || (!this.review && !this.run.chatCompleted) || this.interrupted !== null;
     this.resume.hidden = this.active !== null || this.interrupted === null;
     this.dialog.querySelectorAll<HTMLButtonElement>('[data-question]').forEach((b) => {
       b.disabled = this.active !== null || this.interrupted !== null;
@@ -260,7 +262,7 @@ export class ChatPanel {
       completed = completed && this.dialog.open && !document.hidden;
       message.completed = completed;
       if (completed) {
-        if (message.request.user_text === STANDARD_QUESTION) {
+        if (!this.review && message.request.user_text === STANDARD_QUESTION) {
           await this.run.markAdvicePresented();
           this.run.chatCompleted = true;
         }
@@ -268,7 +270,7 @@ export class ChatPanel {
           request_id: message.request.request_id,
           text: message.prefix + message.text,
         });
-        this.status.textContent = this.run.chatCompleted
+        this.status.textContent = this.review || this.run.chatCompleted
           ? '回答完成。你可以继续提问，或返回确认预测。'
           : '请选择“本轮预测”，获取本轮建议。';
         if (!message.node.parentElement?.querySelector('.copy-message')) {

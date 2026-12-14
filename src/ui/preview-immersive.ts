@@ -2,7 +2,9 @@ import { winnerIndexForDraw } from '../domain/machine-outcomes.js';
 import { AI_VERSION_ROUNDS, aiVersionById } from '../domain/ai-versions.js';
 import { bindLeverPull, slotCabinet } from './atelier/slot-cabinet.js';
 import { displayPredictions } from './atelier/round-result.js';
+import { mountAdviceNotice } from './atelier/advice-notice.js';
 import {
+  INLINE_AI_PLAN,
   isOrderComparisonPlan,
   isBettingPlan,
   hasFreePulls,
@@ -75,6 +77,7 @@ export function mountImmersive(
   const freePullMode = !practice && hasFreePulls(planVersion);
   const requiredAdvice = !practice && requiresAdvice(planVersion);
   const aiFirst = !practice && run.trial.advice_timing === 'before_choice';
+  const inlineAi = aiFirst && planVersion === INLINE_AI_PLAN;
   const comparisonPlan = !practice && isOrderComparisonPlan(planVersion);
   const firstStage = aiFirst ? 'source' : 'prediction';
   const usesFixedChips = hasScheduledAiVersions(planVersion);
@@ -116,6 +119,9 @@ export function mountImmersive(
   let selected =
     run.stage === 'prediction' ? run.independent : run.stage === 'final' ? run.final : '';
   let confidence: number | null = run.confidence ?? null;
+  const choicePath: string[] = [];
+  let pendingSpin: HTMLElement | null = null;
+  let adviceNotice: ReturnType<typeof mountAdviceNotice> | undefined;
   let busy = false;
   let chat: ChatPanel | null = null;
   let scoreFrame = 0;
@@ -160,7 +166,9 @@ export function mountImmersive(
     }
     return balance;
   };
-  const freeToPull = () => freePullMode && !wagerStarted && run.stage === firstStage;
+  const freeToPull = () => freePullMode && !inlineAi && !wagerStarted && run.stage === firstStage;
+  const trialFreePull = () => freeToPull() ||
+    (inlineAi && run.stage === 'prediction' && !selected && !run.independent);
   const get = <T extends HTMLElement>(selector: string): T => requireElement<T>(root, selector);
   const ensureChat = (): ChatPanel => {
     chat ??= new ChatPanel(run, service, renderControls);
@@ -253,9 +261,18 @@ export function mountImmersive(
     const confirm = get<HTMLButtonElement>('.confidence-dialog .primary');
     if (comparisonPlan) {
       get('#confidence-question').textContent = '你认为刚选的机器本轮中奖的概率是多少？';
-      get('.start-wager').textContent = aiFirst ? '开始下注 · 先看 AI 建议 →' : '开始下注 · 先选机器 →';
+      if (!inlineAi) get('.start-wager').textContent = aiFirst ? '开始下注 · 先看 AI 建议 →' : '开始下注 · 先选机器 →';
     }
-    if (aiFirst) {
+    if (inlineAi) {
+      confidenceDialog.classList.add('locked-confidence');
+      get('.confidence-close').hidden = true;
+      get('#confidence-question').insertAdjacentHTML('beforebegin',
+        '<p class="locked-caption" role="status">已锁定 · 转轮转动中</p>');
+      get('#confidence').insertAdjacentHTML('afterend',
+        '<div class="confidence-ends"><span>0% 肯定不会</span><span>100% 肯定会</span></div>');
+      confirm.textContent = '提交并查看结果';
+      confirm.onclick = () => void perform(finishLockedRound);
+    } else if (aiFirst) {
       confirm.textContent = '确认选择';
       confirm.onclick = () => void perform(async () => {
         await run.predict(selected, confidence);
@@ -270,6 +287,7 @@ export function mountImmersive(
       run.note('ai_version_switch_acknowledged', { version: aiVersion?.id });
       aiSwitchNotice.close();
       aiSwitchNotice.remove();
+      if (inlineAi) void perform(presentRecommendation);
     };
     aiSwitchNotice.showModal();
   }
@@ -290,7 +308,7 @@ export function mountImmersive(
     toastTimer = window.setTimeout(() => toast.classList.remove('visible'), 1800);
   }
 
-  if (freePullMode) {
+  if (freePullMode && !inlineAi) {
     get<HTMLButtonElement>('.start-wager').onclick = () => {
       wagerStarted = true;
       run.note('wager_started', {
@@ -308,6 +326,7 @@ export function mountImmersive(
   const canSelectMachine = () =>
     !busy &&
     !freeToPull() &&
+    !(inlineAi && run.independent) &&
     ((run.stage === 'prediction' && !run.independent) ||
       (run.stage === 'final' && !run.final && (!compact || freePullMode)));
 
@@ -345,7 +364,8 @@ export function mountImmersive(
 
   const canPull = (id: string) =>
     !busy &&
-    (freeToPull() ||
+    (trialFreePull() ||
+      (inlineAi && run.stage === 'prediction' && !run.independent && selected === id) ||
       (run.stage === 'final' &&
         (freePullMode ? activeMachine() === id : !run.final || run.final === id)) ||
       (run.stage === 'ready' && run.final === id));
@@ -364,6 +384,20 @@ export function mountImmersive(
     if (comparisonPlan) {
       get('.source-performance-strip > p').hidden = true;
       get('.intro h1').textContent = '哪台机器会中奖？';
+    }
+    if (inlineAi) {
+      get('.experience').classList.add('immediate-advice');
+      get('.wager-entry').remove();
+      get('.progress').remove();
+      adviceNotice = mountAdviceNotice(
+        get('.intro'),
+        run,
+        () => {
+          if (run.canReviewAdvice) ensureChat().open(true);
+        },
+        () => void perform(presentRecommendation),
+      );
+      if (run.advice && run.stage !== 'chat') paintRecommendation();
     }
     const reward = document.createElement('section');
     reward.className = 'reward-feedback';
@@ -422,6 +456,12 @@ export function mountImmersive(
     }
     requireElement<HTMLButtonElement>(cabinet, '.machine-select').onclick = () => {
       if (!canSelectMachine()) return;
+      if (inlineAi && selected !== machine.machine_id) {
+        choicePath.push(machine.machine_id);
+        run.note('machine_selected_before_pull', {
+          machine_id: machine.machine_id, previous: selected || null, position: choicePath.length,
+        });
+      }
       placeChip(machine.machine_id, activeMachine());
       selected = machine.machine_id;
       renderControls();
@@ -439,11 +479,16 @@ export function mountImmersive(
       lever.innerHTML = '<span class="lever-mechanism" aria-hidden="true"><i></i><b></b></span>';
       requireElement(cabinet, '.reel-frame').append(lever);
       const pull = () => {
-        if (!busy && freeToPull()) {
+        if (!busy && trialFreePull()) {
           void perform(() => drawFree(cabinet, machine.machine_id));
           return;
         }
         if (!canPull(machine.machine_id)) {
+          if (inlineAi) {
+            showLeverHint(busy ? '请稍候。' : selected ?
+              '已选机器 ' + selected + '。要换台，请先点击对应的下注按钮。' : '正在加载本轮 AI 建议。');
+            return;
+          }
           if (run.stage === 'prediction' || run.stage === 'source')
             showLeverHint(
               aiFirst && run.stage === 'source'
@@ -463,6 +508,13 @@ export function mountImmersive(
           return;
         }
         void perform(async () => {
+          if (inlineAi && run.stage === 'prediction') {
+            run.note('lever_locked', { machine_id: machine.machine_id });
+            const saving = run.lockAtPull(choicePath);
+            showLockedConfidence();
+            await saving;
+            return;
+          }
           if (run.stage === 'final') await run.confirmFinal(machine.machine_id);
           await draw();
         });
@@ -541,6 +593,8 @@ export function mountImmersive(
       const lever = cabinet.querySelector<HTMLButtonElement>('.formal-lever');
       if (lever) {
         const pullReady = canPull(cabinet.dataset.machine ?? '');
+        if (inlineAi) lever.setAttribute('aria-label', (trialFreePull() ? '免费试拉机器 ' : '拉动机器 ') +
+          cabinet.dataset.machine + (trialFreePull() ? '' : ' 开奖'));
         lever.setAttribute('aria-disabled', String(!pullReady));
         lever.toggleAttribute('data-pull-ready', pullReady);
       }
@@ -550,9 +604,9 @@ export function mountImmersive(
         const player = requireElement(cabinet, '.player-choice-label');
         const ai = requireElement(cabinet, '.ai-choice-label');
         player.hidden = !active;
-        player.textContent = run.final
+        player.textContent = run.final || (inlineAi && run.independent)
           ? '你的最终选择'
-          : freePullMode && run.stage === 'final'
+          : inlineAi || (freePullMode && run.stage === 'final')
             ? '你的选择'
             : '你的初选';
         const recommended =
@@ -568,6 +622,31 @@ export function mountImmersive(
       button.setAttribute('aria-pressed', String(active));
       button.disabled = !canSelectMachine();
     });
+  }
+  function paintRecommendation(): void {
+    if (!run.advice) throw new Error('本轮 AI 建议尚未载入。');
+    adviceNotice?.show(run.advice.advice_target_machine_id, aiVersion?.label ?? 'AI 助手');
+    if (!run.canReviewAdvice) adviceNotice?.lock();
+  }
+  async function presentRecommendation(): Promise<void> {
+    get('.retry-advice').hidden = true;
+    try {
+      if (run.stage === 'source') await run.chooseSource('ai');
+      if (disposed || run.stage !== 'chat') return;
+      paintRecommendation();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      if (disposed) return;
+      await run.markAdvicePresented();
+      if (disposed) return;
+      run.chatCompleted = true;
+      run.finishChat();
+    } catch (error) {
+      if (disposed) return;
+      get('.retry-advice').hidden = false;
+      throw error;
+    }
   }
   async function perform(action: () => Promise<void>): Promise<void> {
     if (busy || disposed) return;
@@ -605,8 +684,11 @@ export function mountImmersive(
     if (confidenceDialog) {
       get<HTMLButtonElement>('.confidence-dialog .primary').disabled =
         busy || confidence === null || !selected;
+      if (inlineAi && run.confidence !== null) {
+        get<HTMLButtonElement>('.confidence-dialog .primary').textContent = busy ? '正在提交…' : '重试提交';
+      }
       get<HTMLButtonElement>('.confidence-close').disabled = busy || !!run.independent;
-      get<HTMLInputElement>('#confidence').disabled = busy || run.confidence !== null;
+      get<HTMLInputElement>('#confidence').disabled = (busy && !inlineAi) || run.confidence !== null;
     }
     root
       .querySelectorAll<HTMLButtonElement>('.decision-controls button, .start-wager')
@@ -685,7 +767,7 @@ export function mountImmersive(
     const controls = get('.decision-controls');
     controls.replaceChildren();
     const free = freeToPull();
-    if (freePullMode) {
+    if (freePullMode && !inlineAi) {
       get('.free-pull-panel').hidden = !free;
       get('.wager-entry').hidden = !free;
     }
@@ -693,6 +775,15 @@ export function mountImmersive(
       free ||
       (!!confidenceDialog && run.stage === 'prediction') ||
       (!!resultDialog && run.stage === 'feedback' && !run.completed);
+    if (inlineAi && run.stage !== 'feedback') {
+      get('.decision-area').hidden = true;
+      get('.intro-copy').textContent = run.independent ? '机器 ' + run.independent + ' 已锁定。' :
+        selected ? '已选机器 ' + selected + '。可以换台，拉杆后锁定。' :
+        run.stage === 'prediction' ? '点按钮下注，拉杆前可换台。未下注时可免费试拉。' : '';
+      if (!trialFreePull()) updateMachineStatus();
+      updateAction();
+      return;
+    }
     if (free) {
       updateAction();
       return;
@@ -1081,8 +1172,49 @@ export function mountImmersive(
       `机器 ${machine} · ${hit ? '中奖了' : '未中奖'} · 免费试拉`;
   }
 
+  function showLockedConfidence(): void {
+    if (!confidenceDialog || !run.independent) return;
+    adviceNotice?.lock();
+    selected = run.independent;
+    const cabinet = get('[data-machine="' + selected + '"]');
+    if (!pendingSpin) {
+      pendingSpin = cabinet;
+      // Repeat a neutral loop for as long as the participant needs. No draw request yet.
+      cabinet.querySelectorAll<HTMLElement>('.symbol-strip').forEach((strip, index) => {
+        const symbols = [...reelSymbols.slice(index), ...reelSymbols.slice(0, index)];
+        strip.innerHTML = [...symbols, ...symbols].map(face =>
+          '<div class="reel-symbol">' + symbol(face) + '</div>').join('');
+      });
+      cabinet.classList.add('awaiting-confidence');
+      run.note('confidence_prompt_shown', { machine_id: selected });
+    }
+    updateSelection();
+    updateAction();
+    get('#confidence-question').textContent = '你认为机器 ' + selected + ' 本轮中奖的概率是多少？';
+    get('.intro-copy').textContent = '机器 ' + selected + ' 已锁定。';
+    if (!confidenceDialog.open) confidenceDialog.showModal();
+    const reelBox = requireElement(cabinet, '.reel-windows').getBoundingClientRect();
+    const height = confidenceDialog.offsetHeight;
+    const top = reelBox.top - height - 28;
+    confidenceDialog.style.top = Math.max(10, Math.min(top, innerHeight - height - 10)) + 'px';
+  }
+
+  async function finishLockedRound(): Promise<void> {
+    if (!run.independent || confidence === null) return;
+    if (run.stage === 'prediction') await run.predict(run.independent, confidence);
+    if (disposed) return;
+    if (run.stage === 'final') await run.confirmFinal(run.independent);
+    if (!disposed && run.stage === 'ready') await draw();
+  }
+
   async function draw(): Promise<void> {
     const result = await run.startDraw();
+    if (disposed) return;
+    if (inlineAi) {
+      confidenceDialog?.close();
+      pendingSpin?.classList.remove('awaiting-confidence');
+      pendingSpin = null;
+    }
     renderControls();
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     run.note('animation_mode', reduced ? 'reduced' : 'full');
@@ -1102,10 +1234,17 @@ export function mountImmersive(
   const onVisibility = () => run.note('visibility_changed', document.visibilityState);
   document.addEventListener('visibilitychange', onVisibility);
   renderControls();
+  if (inlineAi && !aiSwitchNotice?.open && (run.stage === 'source' || run.stage === 'chat'))
+    void perform(presentRecommendation);
+  if (inlineAi && run.independent && ['prediction', 'final', 'ready'].includes(run.stage)) {
+    showLockedConfidence();
+    if (run.stage !== 'prediction') void perform(finishLockedRound);
+  }
   // Resumed/completed render: the outcome is already persisted server-side.
   if (options.completedFeedback) showOutcome(options.completedFeedback);
   return () => {
     disposed = true;
+    adviceNotice?.dispose();
     cancelAnimationFrame(scoreFrame);
     chipAnimation?.cancel();
     window.clearTimeout(toastTimer);

@@ -10,10 +10,15 @@ export const PAIRED_AI_VERSIONS_PLAN = 'flow-mechanism-paired-ai-versions-v10';
 
 export const AI_FIRST_PLAN = 'flow-mechanism-paired-ai-first-v11';
 export const SELF_FIRST_PLAN = 'flow-mechanism-paired-self-first-v12';
+export const INLINE_AI_PLAN = 'flow-mechanism-paired-inline-ai-v13';
+
+export function isAiFirstOrder(version?: string): boolean {
+  return version === AI_FIRST_PLAN || version === INLINE_AI_PLAN;
+}
 
 /** Same eight-round material and score display, differing in advice timing. */
 export function isOrderComparisonPlan(version?: string): boolean {
-  return version === SELF_FIRST_PLAN || version === AI_FIRST_PLAN;
+  return version === SELF_FIRST_PLAN || isAiFirstOrder(version);
 }
 
 export function isPairedPlan(version?: string): boolean {

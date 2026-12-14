@@ -169,6 +169,13 @@
 }
 
 @media (max-width: 720px) {
+  .test-dock-status { display: none; }
+  .test-dock-collapsed {
+    top: 2px;
+    padding: 3px 9px;
+    font-size: 11px;
+    box-shadow: 0 2px 6px #10282224;
+  }
   .test-dock {
     padding: 8px 10px;
     gap: 6px;

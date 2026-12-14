@@ -1,5 +1,6 @@
 import {
-  AI_FIRST_PLAN,
+  isAiFirstOrder,
+  INLINE_AI_PLAN,
   type ExperimentPlan,
 } from '../contracts/experiment-plan.js';
 import {
@@ -7,7 +8,7 @@ import {
   aiVersionPair,
 } from './ai-versions.js';
 import {
-  createAiFirstPlan,
+  createInlineAiPlan,
   createMechanismExperimentPlan,
   createSelfFirstPlan,
 } from './experiment-plan.js';
@@ -43,10 +44,10 @@ export const TEST_PREVIEW_PRESETS: ReadonlyArray<TestPreviewPreset> = [
   },
   {
     id: 'ai-first',
-    label: 'AI 先建议 · 两版本 8 轮 (v11)',
-    shortLabel: 'AI 先建议 v11',
-    description: 'AI 建议 → 选机 → 报告把握 → 可改选 → 拉杆',
-    createPlan: createAiFirstPlan,
+    label: 'AI 先建议 · 两版本 8 轮 (v13)',
+    shortLabel: 'AI 先建议 v13',
+    description: '自动显示建议 → 选机或换台 → 拉杆锁定 → 转动时报告把握 → 开奖',
+    createPlan: createInlineAiPlan,
   },
   {
     id: 'legacy',
@@ -218,7 +219,7 @@ export async function fastForwardToStep(
 ): Promise<void> {
   if (targetStepId === 'entry') return;
   const orchestrator = new RunOrchestrator(run, plan);
-  const aiFirst = plan.version === AI_FIRST_PLAN;
+  const aiFirst = isAiFirstOrder(plan.version);
 
   for (const mod of plan.modules) {
     if (mod.kind === 'questionnaire') {
@@ -259,6 +260,7 @@ export async function fastForwardToStep(
         await run.markAdvicePresented();
         run.chatCompleted = true;
         run.finishChat();
+        if (plan.version === INLINE_AI_PLAN) await run.lockAtPull([pick]);
         await run.predict(pick, 65);
         await run.confirmFinal(pick);
       } else {

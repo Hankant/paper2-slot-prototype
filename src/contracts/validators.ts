@@ -114,6 +114,7 @@ const payloadSchemas: Readonly<Record<z.infer<typeof eventType>, z.ZodTypeAny | 
   prediction_submitted: z.object({
     machine_id: z.string().min(1),
     display_position: slotDisplayPosition,
+    choice_path: z.array(z.enum(['A','B','C'])).min(1).optional(),
   }),
   confidence_submitted: z.object({
     confidence_percent: z.number().int().min(0).max(100),

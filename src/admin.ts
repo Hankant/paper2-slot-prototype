@@ -1,8 +1,8 @@
 import { requireElement } from './ui/atelier/dom.js';
 import './ui/admin.css';
 import { adminConfigSchema, conditionSchema, type AdminConfig } from './domain/admin-config.js';
-import { createAiFirstPlan, createSelfFirstPlan, createExperimentPlan, createMechanismExperimentPlan } from './domain/experiment-plan.js';
-import { hasScheduledAiVersions, isPairedPlan, AI_FIRST_PLAN, SELF_FIRST_PLAN } from './contracts/experiment-plan.js';
+import { createInlineAiPlan, createSelfFirstPlan, createExperimentPlan, createMechanismExperimentPlan } from './domain/experiment-plan.js';
+import { hasScheduledAiVersions, isPairedPlan, AI_FIRST_PLAN, INLINE_AI_PLAN, SELF_FIRST_PLAN } from './contracts/experiment-plan.js';
 import { AI_VERSIONS } from './domain/ai-versions.js';
 import { randomId } from './uuid.js';
 
@@ -461,7 +461,7 @@ function render() {
     notice('已载入个人先选的 8 轮流程。发布后仅用于新会话。');
   });
   requireElement(root, '#load-ai-first').addEventListener('click', () => {
-    current.config.plan = createAiFirstPlan();
+    current.config.plan = createInlineAiPlan();
     renderFlow();
     renderConditions();
     notice('已载入 AI 先建议的 8 轮流程。发布后仅用于新会话。');
@@ -771,7 +771,9 @@ function renderConditions() {
   const holder = requireElement(root, '#conditions');
   const scheduledAiVersions = hasScheduledAiVersions(current.config.plan.version);
   const paired = isPairedPlan(current.config.plan.version);
-  const instruction = current.config.plan.version === AI_FIRST_PLAN
+  const instruction = current.config.plan.version === INLINE_AI_PLAN
+    ? '先看建议，再选机器。拉杆锁定，转动时报告把握。'
+    : current.config.plan.version === AI_FIRST_PLAN
     ? '先看建议，再选机器。'
     : current.config.plan.version === SELF_FIRST_PLAN ? '先独立选择，再看建议。' : '';
   requireElement(root, '#ai-schedule-hint').textContent = scheduledAiVersions

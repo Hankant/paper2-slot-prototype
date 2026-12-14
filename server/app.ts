@@ -17,6 +17,8 @@ import {
   hasScheduledAiVersions,
   usesDirectGuide,
   AI_FIRST_PLAN,
+  isAiFirstOrder,
+  INLINE_AI_PLAN,
   isPairedPlan,
   THREE_AI_VERSIONS_PLAN,
   trialIds,
@@ -1316,6 +1318,9 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         const final = perTrial.find((e) => e.event_type === 'final_prediction_submitted');
         const source = perTrial.find((e) => e.event_type === 'source_selected');
         const confidence = perTrial.find((e) => e.event_type === 'confidence_submitted');
+        const order = session.experiment_plan?.version;
+        const inline = order === INLINE_AI_PLAN && t.block?.block_kind === 'formal';
+        const path = inline ? prediction?.payload.choice_path ?? null : null;
         const aiVersion =
           t.block?.block_kind === 'formal'
             ? aiSchedule?.[Math.floor(t.index / AI_VERSION_ROUNDS)]?.version
@@ -1338,17 +1343,22 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
           advice_timing:
             t.block?.block_kind === 'test'
               ? 'none'
-              : session.experiment_plan?.version === AI_FIRST_PLAN
+              : isAiFirstOrder(order)
                 ? 'before_choice'
                 : 'after_choice',
           post_advice_initial:
-            session.experiment_plan?.version === AI_FIRST_PLAN && t.block?.block_kind === 'formal'
+            inline ? (path?.[0] ?? null) : order === AI_FIRST_PLAN && t.block?.block_kind === 'formal'
               ? (prediction?.payload.machine_id ?? null)
               : null,
           independent:
-            session.experiment_plan?.version === AI_FIRST_PLAN && t.block?.block_kind === 'formal'
+            isAiFirstOrder(order) && t.block?.block_kind === 'formal'
               ? null
               : (prediction?.payload.machine_id ?? null),
+          choice_path: path,
+          locked_at_pull: inline ? prediction?.payload.machine_id ?? null : null,
+          confidence_machine_id: confidence ? prediction?.payload.machine_id ?? null : null,
+          confidence_timing: !confidence ? null : inline ? 'after_pull_before_result' :
+            order === AI_FIRST_PLAN ? 'after_advice_first_choice' : 'before_advice',
           final: final?.payload.machine_id ?? null,
           source: source?.payload.source ?? null,
           confidence: confidence?.payload.confidence_percent ?? null,
@@ -1962,6 +1972,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
         'assigned_ai_versions',
         'advice_timing',
         'post_advice_initial',
+        'choice_path',
+        'locked_at_pull',
+        'confidence_machine_id',
+        'confidence_timing',
         'closed_at',
         'sample_type',
       ];
@@ -2070,6 +2084,10 @@ export function createCollectionServer(options: CollectionServerOptions): Collec
               csvCell(bundle.assigned_ai_versions?.join(' → ')),
               csvCell(trial?.advice_timing),
               csvCell(trial?.post_advice_initial),
+              csvCell(trial?.choice_path?.join('>')),
+              csvCell(trial?.locked_at_pull),
+              csvCell(trial?.confidence_machine_id),
+              csvCell(trial?.confidence_timing),
               csvCell(bundle.closed_at),
               csvCell(bundle.sample_type),
             ].join(','),

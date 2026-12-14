@@ -54,6 +54,7 @@ export function installPracticeGuide(
   guideOnly = false,
   completion?: {
     aiFirst?: boolean;
+    inlineAi?: boolean;
     comparisonPlan?: boolean;
     onFinish: () => void;
     onPull?: () => Promise<void>;
@@ -68,6 +69,10 @@ export function installPracticeGuide(
     : steps;
   const guideSteps = completion
     ? sourceSteps.flatMap((step) => {
+        if (completion.inlineAi && step.target === '.practice-ai-advice-preview')
+          return [{ ...step, detail: '每轮直接显示 AI 推荐的机器。轻点悬浮球可以和助手对话，按住可拖动。你也可以直接选机器，拉杆前可以换台。版本名称是实验标签，建议由程序模拟。' }];
+        if (completion.inlineAi && step.target === '.practice-confidence-preview')
+          return [{ ...step, detail: '拉杆后机器就锁定了。转轮转动时，估计这台机器中奖的概率，提交后查看结果。' }];
         if (completion.comparisonPlan && step.target === '.practice-ai-advice-preview') {
           const order = completion.aiFirst
             ? '每轮先看 AI 建议，再选一台并报告把握。'

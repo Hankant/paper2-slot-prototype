@@ -144,7 +144,8 @@ export interface EventPayloadMap {
   };
   profile_submitted: { fields: Record<string, unknown> };
   comprehension_answered: { question_id: string; answer: unknown; correct: boolean | null };
-  prediction_submitted: { machine_id: string; display_position: 'left' | 'center' | 'right' };
+  // v13 records the locked machine at lever pull. Path contains only distinct consecutive picks.
+  prediction_submitted: { machine_id: string; display_position: 'left' | 'center' | 'right'; choice_path?: string[] };
   confidence_submitted: { confidence_percent: number };
   source_selected: { source: 'human' | 'ai' | 'mixed' | 'no_advice_shown' };
   final_prediction_submitted: {

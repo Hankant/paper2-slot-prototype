@@ -18,6 +18,7 @@ export interface ContinuousPracticeOptions {
   guideOnly?: boolean;
   autoGuide?: boolean;
   aiFirst?: boolean;
+  inlineAi?: boolean;
   comparisonPlan?: boolean;
   reviewGuide?: boolean;
   sessionId: string;
@@ -100,7 +101,7 @@ export async function mountContinuousPractice(
       <div class="practice-preview-grid">
         <div class="practice-confidence-preview"><h3>本轮信心</h3><input type="range" min="0" max="100" aria-label="本轮信心滑条示意" disabled><div class="practice-confidence-endpoints"><span>0%</span><span>100%</span></div></div>
         <div class="practice-ai-rate-preview"><h3>AI 助手命中率</h3><b>—</b><p>正式轮会在这里显示 AI 表现。</p></div>
-        <div class="practice-ai-advice-preview"><h3>AI 助手</h3>${options.aiFirst ? '<button type="button" disabled>查看 AI 建议</button><p>先看建议，再由你选机器。</p>' : '<button type="button" disabled>确认初选</button><p>正式轮确认初选后会显示本轮 AI 推荐。</p>'}</div>
+        <div class="practice-ai-advice-preview"><h3>AI 助手</h3>${options.inlineAi ? '<button type="button" disabled>点击对话 ↗</button><p>每轮直接显示建议，点悬浮球可查看对话。</p>' : options.aiFirst ? '<button type="button" disabled>查看 AI 建议</button><p>先看建议，再由你选机器。</p>' : '<button type="button" disabled>确认初选</button><p>正式轮确认初选后会显示本轮 AI 推荐。</p>'}</div>
       </div>
     </section>`
         : ''
@@ -193,6 +194,7 @@ export async function mountContinuousPractice(
     return new Promise<void>((resolve) =>
       installPracticeGuide(root, options.sessionId, true, {
         aiFirst: options.aiFirst === true,
+        inlineAi: options.inlineAi === true,
         comparisonPlan: options.comparisonPlan === true,
         onFinish: resolve,
         onPull: async () => {

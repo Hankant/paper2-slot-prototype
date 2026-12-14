@@ -28,7 +28,8 @@ let currentPairSlot = Number.isInteger(Number(params.get('pair')))
     AI_VERSION_ORDER_COUNT
   : 0;
 let currentStepId = params.get('step') ?? 'entry';
-let dockCollapsed = false;
+// A shared link to a formal round should open directly on the participant view.
+let dockCollapsed = currentOrder === 'ai-first' && currentStepId.startsWith('trial:formal:');
 let activeController: AbortController | null = null;
 let navSeq = 0;
 
@@ -54,7 +55,7 @@ function entryMaterialFor(order: TestPreviewOrder) {
               text:
                 '正式任务共 8 轮，每 4 轮使用一个模拟助手版本。' +
                 (aiFirst
-                  ? '先查看 AI 建议，再选机器并报告把握。'
+                  ? '每轮直接显示 AI 建议。拉杆即锁定机器，转轮转动时报告把握，提交后显示结果。'
                   : '先独立选机器并报告把握，再看 AI 建议。') +
                 '拉杆前可以改选，只有拉杆确认的机器参与计分。',
             }
@@ -105,7 +106,7 @@ function renderDock(loading = false): void {
   if (dockCollapsed) {
     dockRoot.innerHTML = `<button type="button" class="test-dock-collapsed" id="test-dock-expand" title="展开 TEST 流程自由切换栏">
       <span class="test-dock-brand-dot"></span>
-      <span>TEST · ${esc(getPreviewPreset(currentOrder).shortLabel)} · ${esc(activeStep.shortLabel)} ▾</span>
+      <span>TEST 工具栏<span class="test-dock-status"> · ${esc(activeStep.shortLabel)}</span> ▾</span>
     </button>`;
     requireElement(dockRoot, '#test-dock-expand').addEventListener('click', () => {
       dockCollapsed = false;

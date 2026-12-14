@@ -1,6 +1,6 @@
 import { rewardCode } from '../domain/reward-code.js';
 import { ADVICE_DISPLAY_NAME } from '../domain/chat-materials.js';
-import { AI_FIRST_PLAN, isOrderComparisonPlan, hasScheduledAiVersions, hasFreePulls, isBettingPlan, trialIds, usesDirectGuide } from '@contracts';
+import { INLINE_AI_PLAN, isAiFirstOrder, isOrderComparisonPlan, hasScheduledAiVersions, hasFreePulls, isBettingPlan, trialIds, usesDirectGuide } from '@contracts';
 import { RunOrchestrator } from '../experiment/run-orchestrator.js';
 import type { ImmersiveRun } from '../experiment/immersive-run.js';
 import { createScriptedChat } from '../adapters/local-chat/scripted-chat.js';
@@ -36,7 +36,8 @@ export async function mountExperimentFlow(
   const guideOnly = hasFreePulls(plan.version);
   const autoGuide = usesDirectGuide(plan.version);
   const scheduledAiVersions = hasScheduledAiVersions(plan.version);
-  const aiFirst = plan.version === AI_FIRST_PLAN;
+  const aiFirst = isAiFirstOrder(plan.version);
+  const inlineAi = plan.version === INLINE_AI_PLAN;
   const comparisonPlan = isOrderComparisonPlan(plan.version);
   const orchestrator = new RunOrchestrator(run, plan);
   const chat = createScriptedChat((request) => run.authorizeChat(request));
@@ -169,6 +170,7 @@ export async function mountExperimentFlow(
                 autoGuide: true,
                 reviewGuide: true,
                 aiFirst,
+                inlineAi,
                 comparisonPlan,
                 sessionId: run.session.session_id,
                 attempts: [],
@@ -217,6 +219,7 @@ export async function mountExperimentFlow(
         guideOnly,
         autoGuide,
         aiFirst,
+        inlineAi,
         comparisonPlan,
         sessionId: run.session.session_id,
         attempts,

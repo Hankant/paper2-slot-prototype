@@ -1,5 +1,5 @@
 import { winnerIndexForDraw } from '../../domain/machine-outcomes.js';
-import { hasScheduledAiVersions, isBettingPlan, AI_FIRST_PLAN, isPairedPlan, requiresAdvice } from '../../contracts/experiment-plan.js';
+import { hasScheduledAiVersions, isBettingPlan, isAiFirstOrder, isPairedPlan, requiresAdvice, INLINE_AI_PLAN } from '../../contracts/experiment-plan.js';
 import { AI_VERSION_ROUNDS, aiVersionSchedule } from '../../domain/ai-versions.js';
 import { getQuestionnaireInstrument } from '../../domain/questionnaire-instrument-demo.js';
 import { validateQuestionnaireSubmission } from '../../domain/questionnaire-validation.js';
@@ -367,7 +367,7 @@ export function createOneTrialPreview(
     );
   }
   function aiFirst(trialId: string): boolean {
-    return plan?.version === AI_FIRST_PLAN && trialById.get(trialId)?.block_kind === 'formal';
+    return isAiFirstOrder(plan?.version) && trialById.get(trialId)?.block_kind === 'formal';
   }
   function requiredFor(trialId: string): ExperimentEventType[] {
     if (aiFirst(trialId)) return [
@@ -495,12 +495,20 @@ export function createOneTrialPreview(
               fail('建议尚不可展示');
             if (event.event_type === 'feedback_presented' && !feedbackLoadedTrials.has(tid))
               fail('尚未读取本轮反馈');
+            const lockedAtPull = plan?.version === INLINE_AI_PLAN && block.block_kind === 'formal';
+            if (event.event_type === 'prediction_submitted') {
+              const path = event.payload.choice_path;
+              if (lockedAtPull && (!path || path.at(-1) !== event.payload.machine_id ||
+                path.some((id, i) => id === path[i - 1]))) fail('换台记录与拉杆锁定的机器不一致');
+              if (!lockedAtPull && path) fail('本流程不记录拉杆路径');
+            }
             if (event.event_type === 'final_prediction_submitted') {
               const independent = events.find(
                 (e) => e.trial_id === tid && e.event_type === 'prediction_submitted',
               );
               if (
                 independent?.event_type !== 'prediction_submitted' ||
+                (lockedAtPull && independent.payload.machine_id !== event.payload.machine_id) ||
                 event.payload.changed_after_advice !==
                   (aiFirst(tid) ? null : independent.payload.machine_id !== event.payload.machine_id)
               )

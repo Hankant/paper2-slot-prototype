@@ -9,6 +9,7 @@ import {
   createExperimentPlan,
   createHistoricalSplitPlan,
   createAiFirstPlan,
+  createInlineAiPlan,
   createSelfFirstPlan,
   createMechanismExperimentPlan,
 } from '../../src/domain/experiment-plan.js';
@@ -20,12 +21,14 @@ import { COLLECTION_MATERIAL } from '../../src/domain/collection-materials.js';
 import { CONTRACT_VERSION, CLIENT_VERSION, type EntryCredential } from '@contracts';
 import { syntheticResponses } from '../helpers/synthetic-questionnaire.js';
 
-it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
+it.each(['inline-ai', 'ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', 'legacy-0.1.0'] as const)(
   'persists %s questionnaires through SQLite restart with frozen material and correct timing',
   async (version) => {
     const folder = mkdtempSync(path.join(tmpdir(), 'paper2-questionnaire-'));
+    const inline = version === 'inline-ai';
+    const before = inline || version === 'ai-first';
     const configured =
-      version === 'ai-first' ? createAiFirstPlan() : version === 'self-first' ? createSelfFirstPlan() : version === 'three-ai-versions'
+      inline ? createInlineAiPlan() : version === 'ai-first' ? createAiFirstPlan() : version === 'self-first' ? createSelfFirstPlan() : version === 'three-ai-versions'
         ? createMechanismExperimentPlan(1, 12)
         : version === 'mechanism'
           ? createHistoricalSplitPlan(1, 2)
@@ -96,7 +99,7 @@ it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', '
             await run.submitQuestionnaireBlock(payload);
             if (
               !restarted &&
-              id === (version === 'three-ai-versions' || version === 'ai-first' || version === 'self-first'
+              id === (version === 'three-ai-versions' || before || version === 'self-first'
                 ? 'pre-comprehension'
                 : version === 'mechanism'
                   ? 'mid-performance-beliefs'
@@ -130,15 +133,15 @@ it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', '
               await flow.advance(module.block);
               continue;
             }
-            if (version !== 'ai-first') await run.predict('A', 60);
-            const useAi = version === 'ai-first' || version === 'self-first' || version === 'mechanism' || version === 'three-ai-versions';
+            if (!before) await run.predict('A', 60);
+            const useAi = before || version === 'self-first' || version === 'mechanism' || version === 'three-ai-versions';
             await run.chooseSource(useAi ? 'ai' : 'human');
             if (useAi) {
               await run.markAdvicePresented();
               run.chatCompleted = true;
               run.finishChat();
             }
-            if (version === 'ai-first') {
+            if (before) {
               expect(run.trial.advice_timing).toBe('before_choice');
               if(i===0){
                 const snapshot=await adapter.snapshot();
@@ -147,7 +150,13 @@ it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', '
                 flow=new RunOrchestrator(run,plan);
               }
               expect(run.stage).toBe('prediction');
-              await run.predict('B', 60);
+              if (inline) {
+                await run.lockAtPull(['B','C','A']);
+                await expect(run.predict('B', 60)).rejects.toThrow();
+                await expect(run.startDraw()).rejects.toThrow();
+                await run.predict('A', 60);
+                await expect(run.confirmFinal('B')).rejects.toThrow();
+              } else await run.predict('B', 60);
             }
             await run.confirmFinal(version === 'self-first' ? 'B' : 'A');
             const feedback = await run.startDraw();
@@ -162,7 +171,7 @@ it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', '
       const questionnaires = data.events.filter(
         (e) => e.event_type === 'questionnaire_block_submitted',
       );
-      if (version === 'ai-first' || version === 'self-first') {
+      if (before || version === 'self-first') {
         const bundle = await (await fetchImpl('/api/export')).json();
         const formal = bundle.trial_results.filter((t: {block_kind:string})=>t.block_kind === 'formal');
         expect(formal).toHaveLength(8);
@@ -177,10 +186,16 @@ it.each(['ai-first', 'self-first', 'three-ai-versions', 'mechanism', 'legacy', '
           advice_timing:'before_choice', independent:null,post_advice_initial:'B',final:'A',
           feedback:{independent_correct:null,advice_evaluation:{switched_to_advice:null,independent_matches_advice:null}}
         });
+        if (inline) for(const trial of formal) expect(trial).toMatchObject({
+          choice_path:['B','C','A'],locked_at_pull:'A',confidence_machine_id:'A',
+          confidence_timing:'after_pull_before_result',confidence:60
+        });
         const csv = await fetch(base + '/api/admin/export?format=csv', {
           headers: { Authorization: 'Bearer ' + options.adminToken },
         });
-        expect(await csv.text()).toContain(version === 'ai-first' ? 'before_choice' : 'after_choice');
+        const contents = await csv.text();
+        expect(contents).toContain(before ? 'before_choice' : 'after_choice');
+        if (inline) expect(contents).toContain('B>C>A');
       } else if (version === 'three-ai-versions') {
         const response = await fetchImpl('/api/export');
         const bundle = await response.json();

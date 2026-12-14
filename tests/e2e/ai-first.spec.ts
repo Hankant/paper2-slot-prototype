@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { enterBlock, rounds, nextRound, setConfidence } from '../helpers/multi-round.js';
 import { completePreQuestionnaires, completePostQuestionnaires } from '../helpers/questionnaire.js';
-import { AI_FIRST_PLAN, SELF_FIRST_PLAN } from '../../src/contracts/experiment-plan.js';
+import { INLINE_AI_PLAN, SELF_FIRST_PLAN } from '../../src/contracts/experiment-plan.js';
 import type { EventEnvelope, TrialFeedback } from '../../src/contracts/index.js';
 
 for (const order of ['ai-first', 'self-first'] as const) {
@@ -30,22 +30,50 @@ for (const order of ['ai-first', 'self-first'] as const) {
       const draws: { winner: string; advice: string; final: string }[] = [];
       for (let i = 0; i < 8; i++) {
         if (i === 4) await page.locator('.ai-version-switch button').click();
-        await expect(page.locator('.start-wager')).toBeVisible();
-        await expect(page.locator('.machine-select').first()).toBeHidden();
+        if (aiFirst) {
+          await expect(page.locator('.start-wager')).toHaveCount(0);
+          await expect(page.locator('.recommendation-line h1')).toHaveText(/AI 建议选机器 [ABC]/);
+          await expect(page.locator('.machine-select').first()).toBeEnabled();
+          const orb = page.locator('.advice-orb');
+          await expect(orb).toBeVisible();
+          await expect(orb.locator('.orb-badge')).toBeVisible();
+          await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
+          await expect(page.locator('.orb-recommendation')).toHaveText(
+            'AI 建议选机器 ' + (await page.locator('.ai-recommended').getAttribute('data-machine')),
+          );
+          if (i === 4) {
+            await orb.click();
+            await expect(page.locator('.chat-context')).toContainText('第 5 轮');
+            await expect(page.locator('.assistant-brand')).toContainText(
+              await page.locator('.orb-name').innerText(),
+            );
+            await expect(page.locator('.answer-text')).toContainText('现在切换到');
+            await page.locator('.finish-chat').click({ timeout: 13000 });
+          }
+        } else {
+          await expect(page.locator('.advice-orb')).toHaveCount(0);
+          await expect(page.locator('.start-wager')).toBeVisible();
+          await expect(page.locator('.machine-select').first()).toBeHidden();
+        }
         if (i === 0) {
           await page.locator('[data-machine="B"] .formal-lever').click();
           await expect(page.locator('#machine-status')).toContainText('免费试拉');
+          if (aiFirst) {
+            await page.locator('.advice-orb').click();
+            await expect(page.locator('.chat-context')).toContainText('先看建议，再选机器');
+            await expect(page.locator('.answer-text')).toContainText('机器 B 试拉了 1 次');
+            await page.locator('.finish-chat').click({ timeout: 13000 });
+            await expect(page.locator('.orb-badge')).toBeHidden();
+          }
         }
-        await page.locator('.start-wager').click();
         if (!aiFirst) {
+          await page.locator('.start-wager').click();
           await expect(page.locator('.assistant-dialog[open], .ai-recommended')).toHaveCount(0);
           await selectA();
+          await expect(page.locator('.chat-context')).toContainText('你的独立预测');
+          await page.locator('.finish-chat').click({ timeout: 13000 });
         }
-        await expect(page.locator('.chat-context')).toContainText(
-          aiFirst ? '先看建议' : '你的独立预测',
-        );
         await expect(page.locator('.confidence-dialog')).not.toBeVisible();
-        await page.locator('.finish-chat').click({ timeout: 13000 });
         const recommended = page.locator('.ai-recommended');
         await expect(recommended).toHaveCount(1);
         const advice = (await recommended.getAttribute('data-machine'))!;
@@ -62,13 +90,41 @@ for (const order of ['ai-first', 'self-first'] as const) {
             true,
           );
         }
-        if (aiFirst) await selectA();
+        if (aiFirst) {
+          await page.locator('[data-machine="A"] .machine-select').click();
+          await expect(page.locator('.advice-orb')).toBeVisible();
+          await expect(page.locator('.orb-recommendation')).toHaveText(
+            'AI 建议选机器 ' + advice,
+          );
+          await expect(page.locator('.confidence-dialog')).not.toBeVisible();
+        }
         const final = i % 3 === 0 ? advice : i % 3 === 1 ? 'A' : 'C';
         if (final !== 'A')
           await page.locator('[data-machine="' + final + '"] .machine-select').click();
         await page
           .getByRole('button', { name: '拉动机器 ' + final + ' 开奖', exact: true })
           .click();
+        if (aiFirst) {
+          const locked = page.locator('.locked-confidence[open]');
+          await expect(locked.locator('label')).toContainText('机器 ' + final);
+          await expect(locked.locator('.primary')).toBeDisabled();
+          await expect(page.locator('.awaiting-confidence')).toHaveAttribute('data-machine', final);
+          await page.keyboard.press('Escape');
+          await expect(locked).toBeVisible();
+          await expect(page.locator('.round-result-dialog[open], .winner')).toHaveCount(0);
+          await setConfidence(page, 61);
+          if (i === 0) {
+            if (width === 1280)
+              expect(
+                await page
+                  .locator('.awaiting-confidence .symbol-strip')
+                  .first()
+                  .evaluate((el) => el.getAnimations().some((a) => a.playState === 'running')),
+              ).toBe(true);
+            await page.screenshot({ path: 'artifacts/qa/locked-ai-' + width + '.png' });
+          }
+          await locked.locator('.primary').click();
+        }
         const dialog = page.locator('.round-result-dialog[open]');
         await expect(dialog.locator('#round-result-title')).toHaveText(/^机器 [ABC] 中奖$/);
         const winner = (await dialog.locator('h2').innerText()).split(' ')[1]!;
@@ -134,7 +190,7 @@ for (const order of ['ai-first', 'self-first'] as const) {
       await page.locator('.download-record').click();
       const result = JSON.parse(await readFile(await (await download).path(), 'utf8'));
       expect(result.session.experiment_plan.version).toBe(
-        aiFirst ? AI_FIRST_PLAN : SELF_FIRST_PLAN,
+        aiFirst ? INLINE_AI_PLAN : SELF_FIRST_PLAN,
       );
       expect(result.advice_timing).toBe(aiFirst ? 'before_choice' : 'after_choice');
       expect(result.feedbacks).toHaveLength(8);
@@ -155,6 +211,11 @@ for (const order of ['ai-first', 'self-first'] as const) {
         );
         expect(f.advice_evaluation?.final_matches_advice).toBe(final === advice);
         const events = (result.events as EventEnvelope[]).filter((e) => e.trial_id === f.trial_id);
+        if (aiFirst) {
+          const locked = events.find((e) => e.event_type === 'prediction_submitted')!;
+          expect(locked.payload.machine_id).toBe(final);
+          expect(locked.payload.choice_path).toEqual(final === 'A' ? ['A'] : ['A', final]);
+        }
         expect(
           events.find((e) => e.event_type === 'final_prediction_submitted')?.payload
             .changed_after_advice,

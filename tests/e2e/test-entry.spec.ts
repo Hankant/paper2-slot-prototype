@@ -15,17 +15,26 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await expect(page.getByText(/01\s*\/\s*08/)).toBeVisible();
   await expect(page.locator('#test-step-select')).toHaveValue('trial:formal:0');
 
-  // Switch order in-place to AI-first (v11), staying at formal round 1
+  // Switch order in-place to AI-first (v13), staying at formal round 1
   await page.locator('[data-switch-order="ai-first"]').click();
   await expect(page.locator('[data-switch-order="ai-first"]')).toHaveClass(/active/);
   await expect(page.locator('#test-step-select')).toHaveValue('trial:formal:0');
   await expect(page.getByRole('region', { name: '三台老虎机' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /开始下注 · 先看 AI 建议/ })).toBeVisible();
-
+  await expect(page.locator('.start-wager')).toHaveCount(0);
+  await expect(page.locator('.recommendation-line h1')).toHaveText(/AI 建议选机器 [ABC]/);
+  await expect(page.locator('.advice-orb')).toBeVisible();
+  await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
+  await page.locator('.advice-orb').click();
+  await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.assistant-dialog')).toBeHidden();
   // Jump straight to round 5 (version switch) and capture screenshot
   await page.locator('[data-jump-step="trial:formal:4"]').click();
   await expect(page.locator('#test-step-select')).toHaveValue('trial:formal:4');
   await expect(page.getByText(/05\s*\/\s*08/)).toBeVisible();
+  await expect(page.locator('.advice-orb')).toBeHidden();
+  await page.locator('.ai-version-switch button').click();
+  await expect(page.locator('.orb-badge')).toBeVisible();
   await page.screenshot({ path: 'artifacts/qa/test-entry-preview.png', fullPage: false });
 
   // Jump to a specific post-task questionnaire block via dropdown
@@ -41,4 +50,69 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await expect(page.locator('#test-dock-expand')).toBeVisible();
   await page.locator('#test-dock-expand').click();
   await expect(page.locator('.test-dock')).toBeVisible();
+});
+
+test('AI orb opens the full conversation and preserves the pending bet', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/test.html?order=ai-first&step=trial:formal:0');
+  await expect(page.locator('#test-dock-expand')).toBeVisible();
+  const orb = page.locator('.advice-orb');
+  await expect(orb).toBeInViewport({ ratio: 1 });
+  const machine = await page.locator('.ai-recommended').getAttribute('data-machine');
+  await expect(orb).toHaveAccessibleName(new RegExp('机器 ' + machine));
+  await page.locator('[data-machine="B"] .machine-select').click();
+  await orb.click();
+  const dialog = page.locator('.assistant-dialog[open]');
+  await expect(dialog.locator('.answer-text')).toContainText('机器 ' + machine);
+  await dialog.locator('[data-question="explain"]').click();
+  await dialog.locator('.send-chat').click();
+  await expect(dialog.locator('.answer-text')).toHaveCount(2);
+  await dialog.locator('.finish-chat').click({ timeout: 13000 });
+  await expect(orb.locator('.orb-badge')).toBeHidden();
+  await orb.click();
+  await expect(dialog.locator('.answer-text')).toHaveCount(2);
+  await dialog.locator('.chat-close').click();
+  await expect(page.locator('[data-machine="B"] .machine-select')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(orb).toHaveAccessibleName(new RegExp('机器 ' + machine));
+});
+
+test('dragging the AI orb leaves controls usable and never opens chat or places a bet', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/test.html?order=ai-first&step=trial:formal:0');
+  const orb = page.locator('.advice-orb');
+  await expect(orb).toBeVisible();
+  const dragTo = async (x: number, y: number) => {
+    const rect = (await orb.boundingBox())!;
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 6 });
+    await page.mouse.up();
+    await expect(orb).toHaveClass(/detached/);
+    await expect(page.locator('dialog[open], .machine-select[aria-pressed="true"]')).toHaveCount(0);
+  };
+  for (const selector of ['.machine-select', '.formal-lever']) {
+    const button = page.locator('[data-machine="B"] ' + selector);
+    const box = (await button.boundingBox())!;
+    await dragTo(box.x + box.width / 2, box.y + box.height / 2);
+    await button.click({ trial: true });
+  }
+  await dragTo(388, 510);
+  await expect(orb).toBeInViewport({ ratio: 1 });
+  const hit = () => orb.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  });
+  expect(await hit()).toBe(true);
+  await orb.click();
+  await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
+  expect(await hit()).toBe(false);
+  await page.locator('.chat-close').click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(orb).toBeInViewport({ ratio: 1 });
+  await page.locator('.orb-bubble').click();
+  await expect(page.locator('.assistant-dialog[open]')).toBeVisible();
 });

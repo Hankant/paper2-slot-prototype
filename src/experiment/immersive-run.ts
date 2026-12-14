@@ -1,7 +1,8 @@
 import {
   CONTRACT_VERSION,
   CLIENT_VERSION,
-  AI_FIRST_PLAN,
+  isAiFirstOrder,
+  INLINE_AI_PLAN,
   trialIds,
   parseEventEnvelope,
   publicTrialSchema,
@@ -215,8 +216,8 @@ export class ImmersiveRun {
     const adviceRevealed = this.records.has(this.eventKey('advice_revealed'));
     const feedbackPresented = this.records.has(this.eventKey('feedback_presented'));
 
-    const first = this.session.experiment_plan?.version === AI_FIRST_PLAN &&
-      this.session.experiment_plan.modules.some((m) => m.kind === 'trials' &&
+    const first = isAiFirstOrder(this.session.experiment_plan?.version) &&
+      this.session.experiment_plan?.modules.some((m) => m.kind === 'trials' &&
         m.block.block_kind === 'formal' && trialIds(m.block).includes(this.trialId));
     if (first && !this.source) {
       this.stage = 'source';
@@ -448,10 +449,21 @@ export class ImmersiveRun {
   ): Promise<void> {
     await this.save('questionnaire_block_submitted', payload);
   }
+  /** Save the irrevocable choice before requesting confidence. No outcome is available yet. */
+  async lockAtPull(path: readonly string[]): Promise<void> {
+    const id = path.at(-1);
+    if (this.session.experiment_plan?.version !== INLINE_AI_PLAN || this.stage !== 'prediction' ||
+        !id || (this.independent && this.independent !== id)) throw new Error('无法更改拉杆时已锁定的机器。');
+    const selection = this.selection(id);
+    this.independent = id;
+    await this.save('prediction_submitted', { ...selection, choice_path: [...path] });
+  }
   async predict(id: string, confidence: number | null): Promise<void> {
     if (this.stage !== 'prediction') throw new Error(
       this.trial?.advice_timing === 'before_choice' ? '请先看完 AI 建议，每轮只提交一次初选。' : '独立预测已经锁定',
     );
+    if (this.session.experiment_plan?.version === INLINE_AI_PLAN && this.independent !== id)
+      throw new Error('请先拉杆锁定所选机器。');
     const value = this.confidence ?? confidence;
     if (value === null || !Number.isFinite(value)) throw new Error('请先评估本轮预测的把握');
     this.independent ||= id;
@@ -492,10 +504,16 @@ export class ImmersiveRun {
       this.move('chat');
     } else this.move('final');
   }
+  // The AI-first orb reviews this trial's existing advice without reopening the decision.
+  get canReviewAdvice(): boolean {
+    return this.session.experiment_plan?.version === INLINE_AI_PLAN &&
+      (this.stage === 'chat' || this.stage === 'prediction') &&
+      this.source === 'ai' && !!this.advice && !this.independent && !this.final;
+  }
   async authorizeChat(request: ChatRequest): Promise<RevealedAdviceBlock> {
     if (
       this.source !== 'ai' ||
-      this.stage !== 'chat' ||
+      (this.stage !== 'chat' && !this.canReviewAdvice) ||
       !this.advice ||
       request.session_id !== this.session.session_id ||
       request.trial_id !== this.trialId ||
@@ -510,6 +528,7 @@ export class ImmersiveRun {
       request.client_versions.protocol_version !== this.session.protocol_version
     )
       throw new Error('聊天版本不一致');
+    if (this.canReviewAdvice) return this.advice;
     return this.adapter.trialService.loadAdvice(this.session, this.trialId);
   }
   async markAdvicePresented(): Promise<void> {
@@ -525,6 +544,8 @@ export class ImmersiveRun {
   }
   async confirmFinal(id: string): Promise<void> {
     if (this.stage !== 'final') throw new Error('请先完成前面的步骤');
+    if (this.session.experiment_plan?.version === INLINE_AI_PLAN && this.independent !== id)
+      throw new Error('拉杆后不能更换机器。');
     this.final ||= id;
     await this.save('final_prediction_submitted', {
       ...this.selection(this.final),

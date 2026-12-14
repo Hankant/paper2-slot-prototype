@@ -203,25 +203,65 @@ for (const order of ['ai-first', 'self-first'] as const) {
         await enterBlock(page);
         await rounds(page, 2);
         await completeQuestionnaireBlock(page, 'pre-comprehension');
-        await page.locator('.start-wager').click();
+        if (!aiFirst) await page.locator('.start-wager').click();
         const choose = async () => {
           await page.locator('[data-machine="A"] .machine-select').click();
           await setConfidence(page, 63);
           await page.locator('.confidence-dialog .primary').click();
         };
-        if (!aiFirst) await choose();
-        await page.locator('.finish-chat').click({ timeout: 13000 });
+        if (!aiFirst) {
+          await choose();
+          await page.locator('.finish-chat').click({ timeout: 13000 });
+        }
         const machine = page.locator('.ai-recommended');
         await expect(machine).toHaveCount(1);
         const suggested = (await machine.getAttribute('data-machine'))!;
         await page.reload();
         await expect(machine).toHaveAttribute('data-machine', suggested);
+        if (aiFirst) {
+          await page.locator('.advice-orb').click();
+          await expect(page.locator('.answer-text')).toContainText('机器 ' + suggested);
+          await page.locator('.finish-chat').click({ timeout: 13000 });
+          await expect(page.locator('.advice-orb')).toBeVisible();
+        }
         await expect(page.locator('.machine-select[aria-pressed="true"]')).toHaveCount(
           aiFirst ? 0 : 1,
         );
-        if (aiFirst) await choose();
+        const feedbackRequests: string[] = [];
+        page.on('request', (request) => {
+          if (new URL(request.url()).pathname === '/api/feedback')
+            feedbackRequests.push(request.url());
+        });
+        if (aiFirst) {
+          for (const id of ['A', 'A', 'B', 'A'])
+            await page.locator('[data-machine="' + id + '"] .machine-select').click();
+          await expect(page.locator('.confidence-dialog[open]')).toHaveCount(0);
+        }
         await page.locator('[data-machine="C"] .machine-select').click();
         await page.getByRole('button', { name: '拉动机器 C 开奖', exact: true }).click();
+        if (aiFirst) {
+          const prompt = page.locator('.locked-confidence[open]');
+          await expect(prompt).toBeVisible();
+          await expect
+            .poll(async () => {
+              const bundle = await (await page.request.get('/api/export')).json();
+              return bundle.trial_results.find(
+                (t: { block_kind: string }) => t.block_kind === 'formal',
+              )?.locked_at_pull;
+            })
+            .toBe('C');
+          await page.reload();
+          await expect(prompt.locator('label')).toContainText('机器 C');
+          await expect(page.locator('.advice-orb')).toBeHidden();
+          await expect(page.locator('.assistant-dialog[open]')).toHaveCount(0);
+          await expect(page.locator('.awaiting-confidence')).toHaveAttribute('data-machine', 'C');
+          await expect(page.locator('.machine-select:enabled')).toHaveCount(0);
+          await page.keyboard.press('Escape');
+          await expect(prompt).toBeVisible();
+          expect(feedbackRequests).toHaveLength(0);
+          await setConfidence(page, 63);
+          await prompt.locator('.primary').click();
+        }
         await expect(page.locator('.prediction-result')).toHaveCount(aiFirst ? 2 : 3);
         await nextRound(page);
         await expect(page.locator('.round-counter').first()).toContainText(/02\s*\/\s*08/);
@@ -231,11 +271,16 @@ for (const order of ['ai-first', 'self-first'] as const) {
           advice_timing: aiFirst ? 'before_choice' : 'after_choice',
           independent: aiFirst ? null : 'A',
           post_advice_initial: aiFirst ? 'A' : null,
+          choice_path: aiFirst ? ['A', 'B', 'A', 'C'] : null,
+          locked_at_pull: aiFirst ? 'C' : null,
+          confidence_machine_id: aiFirst ? 'C' : 'A',
+          confidence_timing: aiFirst ? 'after_pull_before_result' : 'before_advice',
           final: 'C',
           confidence: 63,
           feedback_presented: true,
           feedback: { advice_evaluation: { advice_target_machine_id: suggested } },
         });
+        expect(feedbackRequests).toHaveLength(1);
       } finally {
         const restored = await page.request.post('/api/admin/config', {
           headers,

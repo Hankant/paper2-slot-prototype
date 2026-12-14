@@ -5,7 +5,7 @@ import { mountEntry } from './ui/atelier/entry-screen.js';
 import { mountExperimentFlow } from './ui/experiment-flow.js';
 import { ENTRY_MATERIAL } from './domain/entry-materials.js';
 import {
-  createAiFirstPlan,
+  createInlineAiPlan,
   createSelfFirstPlan,
   EXPERIMENT_PLAN,
   randomizeMechanismOrder,
@@ -17,7 +17,7 @@ const order =
   document.documentElement.dataset.order ?? new URLSearchParams(location.search).get('order');
 const aiFirst = order === 'ai-first';
 const selfFirst = order === 'self-first';
-const plan = aiFirst ? createAiFirstPlan() : selfFirst ? createSelfFirstPlan() : EXPERIMENT_PLAN;
+const plan = aiFirst ? createInlineAiPlan() : selfFirst ? createSelfFirstPlan() : EXPERIMENT_PLAN;
 
 mountEntry(
   async (entry) => {
@@ -60,7 +60,7 @@ mountEntry(
                   text:
                     '正式任务共 8 轮，每 4 轮使用一个模拟助手版本。' +
                     (aiFirst
-                      ? '先查看 AI 建议，再选机器并报告把握。'
+                      ? '每轮直接显示 AI 建议。拉杆即锁定机器，转轮转动时报告把握，提交后显示结果。'
                       : '先独立选机器并报告把握，再看 AI 建议。') +
                     '拉杆前可以改选，只有拉杆确认的机器参与计分。',
                 }
