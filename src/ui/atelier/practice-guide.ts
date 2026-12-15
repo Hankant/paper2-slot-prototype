@@ -70,7 +70,7 @@ export function installPracticeGuide(
   const guideSteps = completion
     ? sourceSteps.flatMap((step) => {
         if (completion.inlineAi && step.target === '.practice-ai-advice-preview')
-          return [{ ...step, detail: '每轮直接显示 AI 推荐的机器。轻点悬浮球可以和助手对话，按住可拖动。你也可以直接选机器，拉杆前可以换台。版本名称是实验标签，建议由程序模拟。' }];
+          return [{ ...step, detail: '每轮开始会先弹出本轮 AI 分析，阅读完成后缩回右侧悬浮球（随时可点开重看，按住可拖动）。未下注前可先拉杆免费试拉（不计分），点击「下注」并拉杆才算正式轮。每轮中奖机器在拉杆前已客观确定；版本名称是实验标签，建议由程序模拟。' }];
         if (completion.inlineAi && step.target === '.practice-confidence-preview')
           return [{ ...step, detail: '拉杆后机器就锁定了。转轮转动时，估计这台机器中奖的概率，提交后查看结果。' }];
         if (completion.comparisonPlan && step.target === '.practice-ai-advice-preview') {
