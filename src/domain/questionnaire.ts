@@ -30,6 +30,8 @@ export interface ScaleQuestion extends QuestionBase {
   readonly step: number;
   readonly minLabel: string;
   readonly maxLabel: string;
+  /** Optional per-point text labels aligned to each Likert integer value. */
+  readonly scaleLabels?: ReadonlyArray<string>;
   readonly valueSuffix?: string;
   /** Explicit nonnumeric responses, saved as strings rather than zero/midpoint. */
   readonly specialOptions?: ReadonlyArray<QuestionnaireOption>;
@@ -113,6 +115,13 @@ export function defineQuestionnaireInstrument(
       } else if (question.kind === 'slider' || question.kind === 'likert') {
         assert(question.max > question.min, `${question.id} 的量尺上限必须大于下限`);
         assert(question.step > 0, `${question.id} 的步长必须大于 0`);
+        if (question.scaleLabels) {
+          const count = Math.round((question.max - question.min) / question.step) + 1;
+          assert(
+            question.scaleLabels.length === count,
+            `${question.id} 刻度标签数量(${question.scaleLabels.length})与刻度数(${count})不一致`,
+          );
+        }
         const values = question.specialOptions?.map((o) => o.value) ?? [];
         assert(
           new Set(values).size === values.length && values.every((v) => v.trim().length > 0),

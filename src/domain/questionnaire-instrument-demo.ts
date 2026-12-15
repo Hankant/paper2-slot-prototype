@@ -148,11 +148,74 @@ export const QUESTIONNAIRE_INSTRUMENT = defineQuestionnaireInstrument({
       : block,
   ),
 });
+const MPS_SCALE_LABELS = ['非常不同意', '不同意', '中立', '同意', '非常同意'] as const;
+const AGREEMENT_7_LABELS = [
+  '非常不同意',
+  '不同意',
+  '比较不同意',
+  '中立',
+  '比较同意',
+  '同意',
+  '非常同意',
+] as const;
+const FLC_FIT_7_LABELS = [
+  '完全不符合',
+  '很不符合',
+  '比较不符合',
+  '一般',
+  '比较符合',
+  '很符合',
+  '完全符合',
+] as const;
+const FLC_REVISED_PROMPTS: Record<string, string> = {
+  MID_FLC_31_V2: '在刚才做决定时，想到要依赖 AI 助手，会让我觉得自己会失去对决策的控制权。',
+  MID_FLC_33_V2: '在刚才的任务中，如果让 AI 助手来主导预测，会让我感到无能为力。',
+  MID_FLC_36_V2: '在刚才的任务中，AI 助手直接给出建议的方式，会让我担心自己的控制权减少了。',
+  MID_FLC_37_V2: '在刚才的任务中，我担心自己会变得过度依赖 AI 助手。',
+  MID_FLC_38_V2: '在刚才做决定时，想到要听从 AI 助手，会让我觉得像是把决定权交给了机器。',
+  MID_FLC_40_V2: '在刚才做决定时，如果听从 AI 助手来选，会让我感觉自己与决策过程脱节。',
+  MID_FLC_45_V2: '在刚才做决定时，如果照着 AI 助手的判断来选，会让我觉得削弱了自己的个人影响力。',
+};
+
 // Keep frozen forms intact. Only wording that assumes a pre-advice response changes.
 export const AI_FIRST_QUESTIONNAIRE = defineQuestionnaireInstrument({
   ...QUESTIONNAIRE_INSTRUMENT,
   version: 'mechanism-questionnaire-ai-first-2026-12-14',
   blocks: QUESTIONNAIRE_INSTRUMENT.blocks.map((block) => {
+    if (block.id === 'pre-mps') {
+      return {
+        ...block,
+        questions: block.questions.map((q) =>
+          q.kind === 'likert' ? { ...q, scaleLabels: MPS_SCALE_LABELS } : q,
+        ),
+      };
+    }
+    if (block.id === 'mid-flc') {
+      return {
+        ...block,
+        intro:
+          '请回想刚才正式预测中面对 AI 建议时的想法，无论您刚才有没有采纳 AI 建议，都请按以下陈述与您心里顾虑的符合程度打分。“控制权”指您对判断和决策过程的影响，不指您能控制哪台机器实际中奖。',
+        questions: block.questions.map((q) =>
+          q.kind === 'likert'
+            ? {
+                ...q,
+                prompt: FLC_REVISED_PROMPTS[q.id] ?? q.prompt,
+                minLabel: '1 完全不符合（完全没有这种担忧）',
+                maxLabel: '7 完全符合（这种担忧非常强烈）',
+                scaleLabels: FLC_FIT_7_LABELS,
+              }
+            : q,
+        ),
+      };
+    }
+    if (block.id === 'post-reliance-v2') {
+      return {
+        ...block,
+        questions: block.questions.map((q) =>
+          q.kind === 'likert' ? { ...q, scaleLabels: AGREEMENT_7_LABELS } : q,
+        ),
+      };
+    }
     if (block.id === 'mid-regret') return {
       ...block,
       intro: '请设想另一次任务中，你已经独立选好一台机器，之后看到 AI 建议选另一台。两种情况的计分规则相同。请估计自己会有多后悔。',

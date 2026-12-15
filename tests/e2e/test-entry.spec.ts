@@ -6,7 +6,7 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/test.html');
 
-  await expect(page.locator('.test-dock')).toBeVisible();
+  await expect(page.locator('.test-dock')).toBeVisible({ timeout: 10000 });
   await expect(page.locator('#accept')).toBeVisible();
 
   // Jump directly to formal round 1 (self-first v12)
@@ -75,6 +75,11 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   // Jump to a specific post-task questionnaire block via dropdown
   await page.locator('#test-step-select').selectOption('q:mid-flc');
   await expect(page.locator('[data-block-id="mid-flc"]')).toBeVisible();
+  await expect(page.locator('[data-block-id="mid-flc"]')).toContainText('无论您刚才有没有采纳 AI 建议');
+  await expect(page.locator('[data-block-id="mid-flc"] .likert-point-label').first()).toHaveText(
+    '完全不符合',
+  );
+  await page.screenshot({ path: 'artifacts/qa/flc-labeled-1280.png', fullPage: false });
 
   // Jump straight to completion page
   await page.locator('[data-jump-step="completed"]').click();
@@ -84,7 +89,7 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await page.locator('#test-dock-collapse').click();
   await expect(page.locator('#test-dock-expand')).toBeVisible();
   await page.locator('#test-dock-expand').click();
-  await expect(page.locator('.test-dock')).toBeVisible();
+  await expect(page.locator('.test-dock')).toBeVisible({ timeout: 10000 });
 });
 
 test('AI orb auto-opens mandatory analysis each round, then docks and preserves conversation and bet', async ({

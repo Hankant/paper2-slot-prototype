@@ -40,6 +40,14 @@ function renderScale(question: Extract<QuestionnaireQuestion, { kind: 'slider' |
   }
   const values: number[] = [];
   for (let value = question.min; value <= question.max; value += question.step) values.push(value);
+  if (question.scaleLabels?.length === values.length) {
+    return `<div class="questionnaire-likert questionnaire-likert-labeled"><div class="questionnaire-likert-endpoints"><span>${question.minLabel}</span><span>${question.maxLabel}</span></div><div class="questionnaire-likert-options" style="--scale-cols:${values.length}">${values
+      .map((value, index) => {
+        const pointLabel = question.scaleLabels?.[index] ?? '';
+        return `<label><input type="radio" name="${question.id}" value="${value}" data-question-id="${question.id}" aria-label="${value} ${pointLabel}，${question.prompt}"><b>${value}</b><span class="likert-point-label">${pointLabel}</span></label>`;
+      })
+      .join('')}</div></div>${special}`;
+  }
   return `<div class="questionnaire-likert"><span>${question.minLabel}</span><div class="questionnaire-likert-options">${values.map((value) => `<label><input type="radio" name="${question.id}" value="${value}" data-question-id="${question.id}" aria-label="${value}，${question.prompt}"><b>${value}</b></label>`).join('')}</div><span>${question.maxLabel}</span></div>${special}`;
 }
 

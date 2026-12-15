@@ -148,6 +148,59 @@
   position: absolute;
   opacity: 0;
 }
+.questionnaire-likert-labeled {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.questionnaire-likert-endpoints {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: #4f665d;
+  font-size: 12px;
+  font-weight: 600;
+}
+.questionnaire-likert-labeled .questionnaire-likert-options {
+  display: grid;
+  grid-template-columns: repeat(var(--scale-cols, 7), minmax(0, 1fr));
+  gap: 6px;
+}
+.questionnaire-likert-labeled .questionnaire-likert-options label {
+  position: relative;
+  width: auto;
+  height: auto;
+  min-height: 56px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  text-align: center;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.questionnaire-likert-labeled .questionnaire-likert-options label:hover {
+  border-color: #17332c;
+  background: #edf3ee;
+}
+.questionnaire-likert-labeled .questionnaire-likert-options label b {
+  font-size: 15px;
+  line-height: 1.1;
+  color: #17332c;
+}
+.likert-point-label {
+  font-size: 11px;
+  line-height: 1.25;
+  color: #556a62;
+  word-break: keep-all;
+}
+.questionnaire-likert-labeled .questionnaire-likert-options label:has(input:checked) b,
+.questionnaire-likert-labeled .questionnaire-likert-options label:has(input:checked) .likert-point-label {
+  color: #ffffff;
+}
 .questionnaire-item textarea,
 .questionnaire-item input[type='text'] {
   width: 100%;
@@ -209,6 +262,28 @@
   .questionnaire-likert-options label {
     width: 34px;
     height: 34px;
+  }
+  .questionnaire-likert-endpoints {
+    font-size: 11px;
+    gap: 8px;
+  }
+  .questionnaire-likert-labeled .questionnaire-likert-options {
+    gap: 4px;
+  }
+  .questionnaire-likert-labeled .questionnaire-likert-options label {
+    width: auto;
+    height: auto;
+    min-height: 54px;
+    padding: 6px 2px;
+    border-radius: 8px;
+  }
+  .questionnaire-likert-labeled .questionnaire-likert-options label b {
+    font-size: 13px;
+  }
+  .likert-point-label {
+    font-size: 9.5px;
+    line-height: 1.18;
+    word-break: break-all;
   }
   .questionnaire-shell form > .primary {
     width: 100%;
