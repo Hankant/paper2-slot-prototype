@@ -72,6 +72,27 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
   await expect(page.locator('.advice-orb')).toBeVisible();
   await page.screenshot({ path: 'artifacts/qa/test-entry-preview.png', fullPage: false });
 
+  // Jump to pre-comprehension and verify AI-first removes residual "初选/保留或改变" wording
+  await page.locator('#test-step-select').selectOption('q:pre-comprehension');
+  const compBlock = page.locator('[data-block-id="pre-comprehension"]');
+  await expect(compBlock).toBeVisible();
+  await expect(compBlock).toContainText('机器 A，因为之前选过它');
+  await expect(compBlock).toContainText('不必跟随，可以自由选择任意一台机器');
+  await expect(compBlock).not.toContainText('因为它是初选');
+
+  // Jump to performance beliefs and verify selecting "not_credible" reveals the 0-100% fallback slider
+  await page.locator('#test-step-select').selectOption('q:mid-performance-beliefs');
+  const beliefsBlock = page.locator('[data-block-id="mid-performance-beliefs"]');
+  await expect(beliefsBlock).toBeVisible();
+  const fallbackItem = beliefsBlock.locator('[data-item-id="POST_SELF_ACC_FALLBACK"]');
+  await expect(fallbackItem).toBeHidden();
+  await beliefsBlock
+    .locator('input[name="POST_SELF_VS_HUMAN_REFERENCE"][value="not_credible"]')
+    .check();
+  await expect(fallbackItem).toBeVisible();
+  await expect(beliefsBlock.locator('[data-item-id="POST_SELF_HIGHER_PP"]')).toBeHidden();
+  await expect(beliefsBlock.locator('[data-item-id="POST_SELF_LOWER_PP"]')).toBeHidden();
+
   // Jump to a specific post-task questionnaire block via dropdown
   await page.locator('#test-step-select').selectOption('q:mid-flc');
   await expect(page.locator('[data-block-id="mid-flc"]')).toBeVisible();
@@ -80,6 +101,12 @@ test('TEST entry allows free switching across orders, formal rounds, questionnai
     '完全不符合',
   );
   await page.screenshot({ path: 'artifacts/qa/flc-labeled-1280.png', fullPage: false });
+
+  // Verify post-checks AI-first wording has no residual "保留或改变"
+  await page.locator('#test-step-select').selectOption('q:post-checks-v2');
+  await expect(page.locator('[data-block-id="post-checks-v2"]')).toContainText(
+    '不必一致，可以自由选择任意一台机器',
+  );
 
   // Jump straight to completion page
   await page.locator('[data-jump-step="completed"]').click();

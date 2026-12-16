@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import {
+  AI_FIRST_QUESTIONNAIRE,
+  SELF_FIRST_QUESTIONNAIRE,
   QUESTIONNAIRE_INSTRUMENT as instrument,
   POST_TASK_QUESTIONNAIRE_V5,
   POST_TASK_QUESTIONNAIRE_V6,
@@ -149,4 +151,59 @@ it('freezes both mechanism block orders without changing the original plan or to
       m.kind === 'trials' && m.block.block_kind === 'formal' ? [m.block.total_trials] : [],
     ),
   ).toEqual([9]);
+});
+
+it('adds a 0-100 fallback self-accuracy slider for not_credible and removes self-first wording in AI-first', () => {
+  const beliefs = AI_FIRST_QUESTIONNAIRE.blocks.find((b) => b.id === 'mid-performance-beliefs')!;
+  const itemIds = beliefs.questions.map((q) => q.id);
+  expect(itemIds).toEqual([
+    'POST_SELF_VS_HUMAN_REFERENCE',
+    'POST_SELF_HIGHER_PP',
+    'POST_SELF_LOWER_PP',
+    'POST_SELF_ACC_FALLBACK',
+    'MID_ACC_AI',
+  ]);
+  const submit = (
+    direction: string,
+    higher: number | null,
+    lower: number | null,
+    fallback: number | null,
+  ) => {
+    const values = [direction, higher, lower, fallback, 55];
+    const payload: QuestionnaireBlockPayload = {
+      block_id: beliefs.id,
+      instrument_version: AI_FIRST_QUESTIONNAIRE.version,
+      wording_profile: AI_FIRST_QUESTIONNAIRE.wordingProfile,
+      position: beliefs.position,
+      item_order: itemIds,
+      responses: itemIds.map((item_id, index) => {
+        const value = values[index] ?? null;
+        return { item_id, value, skipped: value === null, response_ms: 0 };
+      }),
+    };
+    validateQuestionnaireSubmission(AI_FIRST_QUESTIONNAIRE, payload);
+  };
+  expect(() => submit('not_credible', null, null, 42)).not.toThrow();
+  expect(() => submit('not_credible', null, null, 0)).not.toThrow();
+  expect(() => submit('not_credible', null, null, 100)).not.toThrow();
+  expect(() => submit('not_credible', null, null, null)).toThrow();
+  expect(() => submit('not_credible', null, null, 101)).toThrow();
+  expect(() => submit('about_same', null, null, null)).not.toThrow();
+  expect(() => submit('about_same', null, null, 42)).toThrow();
+  expect(() => submit('higher', 10, null, null)).not.toThrow();
+  expect(() => submit('higher', 10, null, 42)).toThrow();
+
+  // AI-first removes residual self-first wording while SELF_FIRST keeps it intact.
+  const aiComp = AI_FIRST_QUESTIONNAIRE.blocks.find((b) => b.id === 'pre-comprehension')!;
+  const aiCompJson = JSON.stringify(aiComp.questions);
+  expect(aiCompJson).toContain('机器 A，因为之前选过它');
+  expect(aiCompJson).toContain('不必跟随，可以自由选择任意一台机器');
+  expect(aiCompJson).not.toContain('因为它是初选');
+  const aiChecks = AI_FIRST_QUESTIONNAIRE.blocks.find((b) => b.id === 'post-checks-v2')!;
+  expect(JSON.stringify(aiChecks.questions)).toContain('不必一致，可以自由选择任意一台机器');
+
+  const selfComp = SELF_FIRST_QUESTIONNAIRE.blocks.find((b) => b.id === 'pre-comprehension')!;
+  expect(JSON.stringify(selfComp.questions)).toContain('机器 A，因为它是初选');
+  const selfChecks = SELF_FIRST_QUESTIONNAIRE.blocks.find((b) => b.id === 'post-checks-v2')!;
+  expect(JSON.stringify(selfChecks.questions)).toContain('可以保留或改变自己的预测');
 });

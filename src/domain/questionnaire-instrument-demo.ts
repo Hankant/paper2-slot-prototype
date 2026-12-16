@@ -167,6 +167,15 @@ const FLC_FIT_7_LABELS = [
   '很符合',
   '完全符合',
 ] as const;
+const FAMILIARITY_7_LABELS = [
+  '完全不熟悉',
+  '很不熟悉',
+  '比较不熟悉',
+  '一般',
+  '比较熟悉',
+  '很熟悉',
+  '非常熟悉',
+] as const;
 const FLC_REVISED_PROMPTS: Record<string, string> = {
   MID_FLC_31_V2: '在刚才做决定时，想到要依赖 AI 助手，会让我觉得自己会失去对决策的控制权。',
   MID_FLC_33_V2: '在刚才的任务中，如果让 AI 助手来主导预测，会让我感到无能为力。',
@@ -216,24 +225,101 @@ export const AI_FIRST_QUESTIONNAIRE = defineQuestionnaireInstrument({
         ),
       };
     }
+    if (block.id === 'post-checks-v2') {
+      return {
+        ...block,
+        questions: block.questions.map((q) =>
+          q.id === 'POST_EDIT_RULE_V2' && q.kind === 'single_choice'
+            ? {
+                ...q,
+                options: q.options.map((opt) =>
+                  opt.value === 'free_choice'
+                    ? { ...opt, label: '不必一致，可以自由选择任意一台机器' }
+                    : opt,
+                ),
+              }
+            : q,
+        ),
+      };
+    }
+    if (block.id === 'post-experience-v2') {
+      return {
+        ...block,
+        questions: block.questions.map((q) =>
+          q.id === 'POST_TASK_FAM_V2' && q.kind === 'likert'
+            ? { ...q, scaleLabels: FAMILIARITY_7_LABELS }
+            : q,
+        ),
+      };
+    }
     if (block.id === 'mid-regret') return {
       ...block,
       intro: '请设想另一次任务中，你已经独立选好一台机器，之后看到 AI 建议选另一台。两种情况的计分规则相同。请估计自己会有多后悔。',
     };
-    if (block.id !== 'mid-performance-beliefs' && block.id !== 'pre-comprehension') return block;
+    if (block.id === 'mid-performance-beliefs') {
+      const updated = block.questions.flatMap((q) => {
+        if (q.id === SELF_ACCURACY_COMPARISON) {
+          return [
+            {
+              ...q,
+              prompt:
+                '本任务给出的人类参考命中率为 46%。假设没有 AI 建议，你预计自己的命中率与它相比如何？',
+            },
+          ];
+        }
+        if (q.id === 'POST_SELF_LOWER_PP') {
+          return [
+            q,
+            {
+              id: 'POST_SELF_ACC_FALLBACK',
+              kind: 'slider' as const,
+              required: true,
+              prompt: '如果不参考这个数字，你预计自己不参考 AI 时的预测命中率约为多少？',
+              min: 0,
+              max: 100,
+              step: 1,
+              minLabel: '0%',
+              maxLabel: '100%',
+              valueSuffix: '%',
+              visibleWhen: { itemId: SELF_ACCURACY_COMPARISON, value: 'not_credible' },
+            },
+          ];
+        }
+        return [q];
+      });
+      return {
+        ...block,
+        intro:
+          '请设想继续预测。对自己的估计请假设没有 AI 建议，对助手的估计请参考刚才使用的最后一个版本。',
+        questions: updated,
+      };
+    }
+    if (block.id !== 'pre-comprehension') return block;
     return {
       ...block,
-      ...(block.id === 'mid-performance-beliefs' ? {intro: '请设想继续预测。对自己的估计请假设没有 AI 建议，对助手的估计请参考刚才使用的最后一个版本。'} : {}),
       questions: block.questions.map((q) => {
-        if (q.id === 'COMP_FINAL_MACHINE' && q.kind === 'single_choice') return {
-          ...q,
-          prompt: '看完 AI 建议，你先选了 A，随后改选并拉动 C 开奖。哪台算你的最终预测？',
-          incorrectFeedback: '拉动哪台机器开奖，哪台就算你的最终预测。',
-        };
-        if (q.id === SELF_ACCURACY_COMPARISON) return {
-          ...q,
-          prompt: '本任务给出的人类参考命中率为 46%。假设没有 AI 建议，你预计自己的命中率与它相比如何？',
-        };
+        if (q.id === 'COMP_FINAL_MACHINE' && q.kind === 'single_choice') {
+          return {
+            ...q,
+            prompt: '看完 AI 建议，你先选了 A，随后改选并拉动 C 开奖。哪台算你的最终预测？',
+            incorrectFeedback: '拉动哪台机器开奖，哪台就算你的最终预测。',
+            options: q.options.map((opt) =>
+              opt.value === 'machine_a' ? { ...opt, label: '机器 A，因为之前选过它' } : opt,
+            ),
+          };
+        }
+        if (q.id === 'COMP_FINAL_CHOICE' && q.kind === 'single_choice') {
+          return {
+            ...q,
+            prompt: '查看 AI 建议后，最终预测是否必须跟随建议？',
+            incorrectFeedback: 'AI 建议仅供参考，您可以自由选择任意一台机器作为最终预测。',
+            options: q.options.map((opt) =>
+              opt.value === 'free_choice'
+                ? { ...opt, label: '不必跟随，可以自由选择任意一台机器' }
+                : opt,
+            ),
+          };
+        }
         return q;
       }),
     };
@@ -244,21 +330,55 @@ export const AI_FIRST_QUESTIONNAIRE = defineQuestionnaireInstrument({
 export const SELF_FIRST_QUESTIONNAIRE = defineQuestionnaireInstrument({
   ...AI_FIRST_QUESTIONNAIRE,
   version: 'mechanism-questionnaire-self-first-2026-12-14',
-  blocks: AI_FIRST_QUESTIONNAIRE.blocks.map((block) =>
-    block.id === 'pre-comprehension'
-      ? {
-          ...block,
-          questions: block.questions.map((question) =>
-            question.id === 'COMP_FINAL_MACHINE'
-              ? {
-                  ...question,
-                  prompt: '你先选了 A，看完 AI 建议后改选并拉动 C 开奖。哪台算你的最终预测？',
-                }
-              : question,
-          ),
-        }
-      : block,
-  ),
+  blocks: AI_FIRST_QUESTIONNAIRE.blocks.map((block) => {
+    if (block.id === 'pre-comprehension') {
+      return {
+        ...block,
+        questions: block.questions.map((question) => {
+          if (question.id === 'COMP_FINAL_MACHINE' && question.kind === 'single_choice') {
+            return {
+              ...question,
+              prompt: '你先选了 A，看完 AI 建议后改选并拉动 C 开奖。哪台算你的最终预测？',
+              options: question.options.map((opt) =>
+                opt.value === 'machine_a' ? { ...opt, label: '机器 A，因为它是初选' } : opt,
+              ),
+            };
+          }
+          if (question.id === 'COMP_FINAL_CHOICE' && question.kind === 'single_choice') {
+            return {
+              ...question,
+              prompt: '查看建议后，最终预测是否必须跟随建议？',
+              incorrectFeedback: '您可以保留原判断，也可以改变最终预测。',
+              options: question.options.map((opt) =>
+                opt.value === 'free_choice'
+                  ? { ...opt, label: '可以保留或改变自己的预测' }
+                  : opt,
+              ),
+            };
+          }
+          return question;
+        }),
+      };
+    }
+    if (block.id === 'post-checks-v2') {
+      return {
+        ...block,
+        questions: block.questions.map((question) =>
+          question.id === 'POST_EDIT_RULE_V2' && question.kind === 'single_choice'
+            ? {
+                ...question,
+                options: question.options.map((opt) =>
+                  opt.value === 'free_choice'
+                    ? { ...opt, label: '可以保留或改变自己的预测' }
+                    : opt,
+                ),
+              }
+            : question,
+        ),
+      };
+    }
+    return block;
+  }),
 });
 export const QUESTIONNAIRE_INSTRUMENTS = [
   SELF_FIRST_QUESTIONNAIRE,
