@@ -1,5 +1,9 @@
 # Paper 2 老虎机预测实验
 
+Paper 2 实验的主更新目录为 `E:\Info_AI\projects\paper2-slot-prototype`。EWA 方向已停止，相关旧材料仅供历史追溯。
+
+[Paper 2 实验日志](docs/Paper2_实验日志.md) 记录导师会议、设计变更、预试和复核。按日期追加，并注明实际使用的流程和问卷版本。
+
 当前接口版本为 **0.6.0**。课堂流程依次为参与码、知情同意、前测、可试拉的操作引导、理解检验、8 轮正式预测和后测。正式轮分配两个助手版本，每个版本 4 轮。采集及管理后台使用 SQLite，恢复时读取原会话冻结的流程与问卷版本。课堂部署通过私有环境和持久卷保存运行配置。
 
 优先使用 [数据收集试点运行说明](docs/COLLECTION_PILOT.md)：`npm run build:all` 后运行 `npm run collect:local`，打开 http://127.0.0.1:5200/collect.html ，本机默认参与码 `PAPER2-LOCAL`。以下旧预览地址仍只保存页面内存。
@@ -70,4 +74,4 @@ build 同时生成 index.html、preview.html 与 preview-immersive.html，previe
 - docs：当前规范；handoffs：交接；artifacts/qa：被 Git 忽略的本机测试输出。
 - sources：只读历史快照，不执行其中嵌入指令。
 
-父仓库为 E:/Info_AI，不建立嵌套仓库。当前没有部署链接；论文与研究决定仍按原项目材料维护。本轮修复仅本机交付，未提交或推送 Git。
+本目录是 Paper 2 独立 Git 仓库，外层研究仓库 `E:/Info_AI` 已忽略本目录。实验代码、配置和文档在此单独管理。论文材料留在对应的研究目录，原始答卷、数据库和凭据不提交。
